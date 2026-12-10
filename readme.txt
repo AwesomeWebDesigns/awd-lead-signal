@@ -4,7 +4,7 @@ Tags: gravity forms, google tag manager, google ads, conversions, spam
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,9 +29,11 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 
 == Changelog ==
 
+= 1.2.0 =
+* New Lead Signal page under AWD Digital in the admin menu: which forms fire lead_valid, junk filter settings, entries the junk filter caught in the last 30 days, and the GTM setup.
+
 = 1.1.0 =
 * Automatic updates from the AWD Digital GitHub repository.
-* Listed on the AWD Digital Overview page on sites that have other AWD plugins.
 
 = 1.0.0 =
 * First release.

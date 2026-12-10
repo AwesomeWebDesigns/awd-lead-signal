@@ -4,7 +4,7 @@
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
  * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, and flags common junk submissions as spam.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -29,7 +29,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.1.0' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.2.0' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -37,12 +37,12 @@ define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-updater.php';
 AWD_Lead_Signal_Updater::init();
 
-// List this plugin on the AWD Digital > Overview page when another AWD plugin provides that menu.
-add_filter( 'awd_digital_menu_plugins', function ( $plugins ) {
-	$plugins   = (array) $plugins;
-	$plugins[] = plugin_basename( AWD_LEAD_SIGNAL_FILE );
-	return $plugins;
-} );
+// Lead Signal page under the shared AWD Digital admin menu.
+if ( is_admin() ) {
+	require_once AWD_LEAD_SIGNAL_DIR . 'includes/awd-digital-menu.php';
+	require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-admin.php';
+	AWD_Lead_Signal_Admin::init();
+}
 
 final class AWD_Lead_Signal {
 
@@ -69,10 +69,15 @@ final class AWD_Lead_Signal {
 	 * ------------------------------------------------------------------ */
 
 	private static function form_enabled( $form ) {
+		return self::tracks_form( (int) rgar( $form, 'id' ) );
+	}
+
+	/** Whether a form ID fires lead_valid (all forms unless AWD_LEAD_SIGNAL_FORMS limits them). */
+	public static function tracks_form( $form_id ) {
 		if ( ! defined( 'AWD_LEAD_SIGNAL_FORMS' ) ) {
 			return true;
 		}
-		return in_array( (int) rgar( $form, 'id' ), array_map( 'intval', (array) AWD_LEAD_SIGNAL_FORMS ), true );
+		return in_array( (int) $form_id, array_map( 'intval', (array) AWD_LEAD_SIGNAL_FORMS ), true );
 	}
 
 	private static function is_valid_lead( $entry, $form ) {

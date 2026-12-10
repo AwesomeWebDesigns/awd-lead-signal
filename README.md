@@ -11,6 +11,10 @@ Built by [AWD Digital](https://awddigital.ca/).
 - **Captures click IDs** (GCLID, GBRAID, WBRAID) from the landing page and saves them on the entry, for offline conversion imports.
 - **Flags common junk as spam**: links in name fields, invalid North American phone numbers, and email domains you block per site. Can be turned off per site.
 
+## Admin page
+
+AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, and the GTM setup.
+
 ## Requirements
 
 - WordPress 6.0+
@@ -39,7 +43,7 @@ The plugin updates from this public repository through GitHub Releases, so no to
 
 To release a new version: bump `Version:` in the plugin header and `AWD_LEAD_SIGNAL_VERSION` in `awd-lead-signal.php` (and `Stable tag` in `readme.txt`), add a changelog entry, and push to `main`. The release workflow lints the PHP, builds `awd-lead-signal.zip` and publishes release `vX.Y.Z`.
 
-Sites running 1.0.0 have no updater yet: install 1.1.0 once by hand (Plugins > Add New > Upload Plugin > Replace current with uploaded). After that, updates arrive automatically.
+Sites running 1.0.0 have no updater yet: install the latest release zip once by hand (Plugins > Add New > Upload Plugin > Replace current with uploaded). After that, updates arrive automatically.
 
 ## Licence
 
