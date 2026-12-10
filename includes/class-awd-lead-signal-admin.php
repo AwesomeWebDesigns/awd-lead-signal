@@ -96,10 +96,10 @@ class AWD_Lead_Signal_Admin {
 					<tbody>
 					<?php foreach ( $forms as $form ) : ?>
 						<tr>
-							<td><?php echo (int) $form->id; ?></td>
-							<td><?php echo esc_html( $form->title ); ?></td>
-							<td><?php echo AWD_Lead_Signal::tracks_form( $form->id ) ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
-							<td><?php echo (int) ( $junk[ (int) $form->id ] ?? 0 ); ?></td>
+							<td><?php echo (int) $form['id']; ?></td>
+							<td><?php echo esc_html( $form['title'] ); ?></td>
+							<td><?php echo AWD_Lead_Signal::tracks_form( $form['id'] ) ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
+							<td><?php echo (int) ( $junk[ (int) $form['id'] ] ?? 0 ); ?></td>
 						</tr>
 					<?php endforeach; ?>
 					<?php if ( ! $forms ) : ?>

@@ -4,7 +4,7 @@
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
  * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, and flags common junk submissions as spam.
- * Version:           1.2.0
+ * Version:           1.2.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -29,7 +29,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.2.0' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.2.1' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
