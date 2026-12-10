@@ -1,0 +1,85 @@
+name: Release
+
+# Releases publish themselves: bump the version in awd-lead-signal.php (header and
+# AWD_LEAD_SIGNAL_VERSION) and push to main. If no release exists for that version yet,
+# this workflow lints the PHP, builds awd-lead-signal.zip and publishes release vX.Y.Z
+# with the zip attached. Sites then see the update on the Plugins screen.
+#
+# Also works by publishing a release by hand on GitHub or pushing a vX.Y.Z tag.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "awd-lead-signal.php"
+      - ".github/workflows/release.yml"
+    tags:
+      - "v*"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read plugin version
+        run: |
+          HEADER=$(grep -m1 -E '^\s*\*\s*Version:' awd-lead-signal.php | awk '{print $NF}')
+          CONST=$(grep -m1 "AWD_LEAD_SIGNAL_VERSION'" awd-lead-signal.php | sed -E "s/.*'([0-9.]+)'.*/\1/")
+          STABLE=$(grep -m1 -E '^Stable tag:' readme.txt | awk '{print $NF}')
+          echo "header=$HEADER const=$CONST stable=$STABLE"
+          test "$HEADER" = "$CONST"
+          if [ "$HEADER" != "$STABLE" ]; then echo "::warning::readme.txt Stable tag ($STABLE) does not match $HEADER."; fi
+          echo "VERSION=$HEADER" >> "$GITHUB_ENV"
+          echo "TAG=v$HEADER" >> "$GITHUB_ENV"
+
+      - name: Check tag matches version (tag and release events)
+        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+        run: |
+          GIVEN="${{ github.event.release.tag_name || github.ref_name }}"
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            test "$GIVEN" = "$TAG"
+          fi
+
+      - name: Skip if this version is already released with its zip
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "awd-lead-signal.zip"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG already has awd-lead-signal.zip, nothing to do."
+          fi
+
+      - name: Lint PHP
+        if: steps.existing.outputs.skip != 'true'
+        run: find . -name "*.php" -not -path "./.git/*" -print0 | xargs -0 -n1 php -l
+
+      - name: Build zip
+        if: steps.existing.outputs.skip != 'true'
+        run: |
+          mkdir -p build/awd-lead-signal
+          git archive HEAD | tar -x -C build/awd-lead-signal
+          cd build && zip -rq awd-lead-signal.zip awd-lead-signal
+
+      - name: Publish
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" build/awd-lead-signal.zip --clobber
+          else
+            gh release create "$TAG" build/awd-lead-signal.zip --target "$GITHUB_SHA" \
+              --title "AWD Lead Signal $VERSION" --notes "$(git log -1 --pretty=%B)"
+          fi
