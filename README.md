@@ -35,6 +35,8 @@ Lead Signal sends one `lead_valid` event per real lead (the redirect token is si
 - **Pipedrive, EngageBay or another CRM for sales:** use one source of sales per site. `define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );` hides the Closed sale box and makes the endpoint return no sales, so AWD Ads takes them from the CRM only.
 - Sales sent to Google Ads carry `order_id` `awd-lead-<entry_id>`, so a sale uploaded twice by mistake is ignored by Google Ads.
 
+On a site where another plugin already creates the form events, limit `lead_valid` to the forms it does not cover with `AWD_LEAD_SIGNAL_FORMS`, or turn it off on the whole site with `define( 'AWD_LEAD_SIGNAL_FORMS', array() );`. Click IDs, the junk filter and closed sales keep working.
+
 The Lead Signal page lists other active plugins that can report leads (CallRail, Pipedrive, EngageBay, HubSpot, Site Kit, the Gravity Forms Google Analytics add-on). Tracking added through GTM or pasted scripts is not detected there.
 
 ## Requirements
