@@ -26,6 +26,7 @@
  *   define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );            // turn off the junk filter
  *   define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );         // turn off update checks
  *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales
+ *   define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );           // sales come from the CRM (e.g. Pipedrive), not from entries
  *
  * Closed sales for AWD Ads: see includes/class-awd-lead-signal-sales.php.
  */

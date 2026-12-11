@@ -14,6 +14,11 @@
  *   awd_sale_time      When the sale closed, UTC "Y-m-d H:i:s". Never before the lead, never in the future.
  *   awd_sale_updated   When the sale was last saved or changed, UTC "Y-m-d H:i:s". AWD Ads reads sales by this.
  *
+ * One source of sales per site, so a sale is never uploaded twice:
+ *   AWD_LEAD_SIGNAL_SALES_SOURCE 'lead_signal' (default): sales are marked here.
+ *   AWD_LEAD_SIGNAL_SALES_SOURCE 'crm': sales come from the client's CRM (for
+ *   example Pipedrive). The box is hidden and the endpoint returns no sales.
+ *
  * Endpoint (only when AWD_LEAD_SIGNAL_ADS_KEY is set in wp-config.php, or for an
  * administrator signed in with an application password):
  *   GET /wp-json/awd-lead-signal/v1/sales?since=2026-12-01 00:00:00&page=1&per_page=100
@@ -33,6 +38,12 @@ final class AWD_Lead_Signal_Sales {
 	const NONCE         = 'awd_lead_signal_sale_';
 	const REST_NS       = 'awd-lead-signal/v1';
 	const KEY_MIN       = 32;
+
+	/** Where this site's sales come from: 'lead_signal' (marked on entries) or 'crm'. */
+	public static function source() {
+		$source = defined( 'AWD_LEAD_SIGNAL_SALES_SOURCE' ) ? strtolower( (string) AWD_LEAD_SIGNAL_SALES_SOURCE ) : 'lead_signal';
+		return 'crm' === $source ? 'crm' : 'lead_signal';
+	}
 
 	public static function init() {
 		add_filter( 'gform_entry_detail_meta_boxes', array( __CLASS__, 'meta_box' ), 10, 3 );
@@ -211,7 +222,7 @@ final class AWD_Lead_Signal_Sales {
 	}
 
 	public static function meta_box( $meta_boxes, $entry, $form ) {
-		if ( ! self::can_edit() ) {
+		if ( ! self::can_edit() || 'crm' === self::source() ) {
 			return $meta_boxes;
 		}
 		$meta_boxes['awd_lead_signal_sale'] = array(
@@ -351,6 +362,17 @@ final class AWD_Lead_Signal_Sales {
 	}
 
 	public static function rest_sales( WP_REST_Request $request ) {
+		if ( 'crm' === self::source() ) {
+			// Sales come from the CRM on this site; returning none keeps AWD Ads from uploading a sale twice.
+			return rest_ensure_response(
+				array(
+					'site'         => home_url( '/' ),
+					'sales_source' => 'crm',
+					'total'        => 0,
+					'sales'        => array(),
+				)
+			);
+		}
 		$since = trim( (string) $request->get_param( 'since' ) );
 		if ( '' === $since ) {
 			$since = '1970-01-01 00:00:00';
@@ -425,8 +447,9 @@ final class AWD_Lead_Signal_Sales {
 
 		return rest_ensure_response(
 			array(
-				'site'     => home_url( '/' ),
-				'timezone' => wp_timezone_string(),
+				'site'         => home_url( '/' ),
+				'sales_source' => 'lead_signal',
+				'timezone'     => wp_timezone_string(),
 				'since'    => $since,
 				'page'     => $page,
 				'per_page' => $per_page,

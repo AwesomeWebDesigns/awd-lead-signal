@@ -33,7 +33,8 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 = 1.3.0 =
 * New "Closed sale (AWD Ads)" box on each Gravity Forms entry: mark a lead as a sale with its value, currency and date, or remove the mark. Each change adds a note to the entry, and Sale value and Sale date can be shown as columns in the entries list.
 * New endpoint for AWD Ads, /wp-json/awd-lead-signal/v1/sales, that lists only closed sales with their click IDs and hashed email and phone, for Google Ads offline conversions. Off until AWD_LEAD_SIGNAL_ADS_KEY is set in wp-config.php.
-* The Lead Signal page shows the closed sales count, the endpoint and whether the key is set.
+* One source of sales per site: AWD_LEAD_SIGNAL_SALES_SOURCE set to crm hides the box and returns no sales, for clients whose sales come from Pipedrive or another CRM.
+* The Lead Signal page shows the closed sales count, the endpoint and whether the key is set, and lists other active plugins that can also report leads (CallRail, Pipedrive, EngageBay, HubSpot, Site Kit, the Gravity Forms Google Analytics add-on), with how to avoid counting a lead twice.
 
 = 1.2.1 =
 * Fixed the Forms table on the Lead Signal page.

@@ -25,6 +25,18 @@ AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_val
    - Each sale: `entry_id`, `order_id` (`awd-lead-<entry_id>`, for de-duplication), `form_id`, `form_title`, `lead_time`, `conversion_time` (Google Ads format with the site's offset), `value` (null when blank), `currency`, `updated`, and when present `gclid`, `gbraid`, `wbraid`, `sha256_email_address`, `sha256_phone_number`. Plain email and phone never leave the site.
 4. Clients who track deals in a CRM such as Pipedrive can skip the box: AWD Ads can take won deals from the CRM, as long as the deal carries the lead's GCLID (or its email for a hashed match). Other code can also mark a sale with `AWD_Lead_Signal_Sales::mark( $entry_id, $value, $currency, 'Y-m-d' )`; the actions `awd_lead_signal_sale_saved` and `awd_lead_signal_sale_cleared` fire after each change.
 
+## Working next to other tracking (CallRail, Pipedrive, EngageBay...)
+
+Lead Signal sends one `lead_valid` event per real lead (the redirect token is single-use, so refreshes never repeat it) and never sends `form_submit` itself. A lead is counted twice only when another tool reports the same form or call too:
+
+- **GA4:** if GTM turns `lead_valid` into a GA4 `form_submit`, turn off "Form interactions" in GA4 Enhanced measurement.
+- **CallRail:** count each form either with `lead_valid` or with CallRail form tracking, not both. For calls, pick one primary conversion in Google Ads (CallRail or the Google forwarding number) and set the other to secondary.
+- **EngageBay, HubSpot and similar:** if their forms or scripts report conversions, count Gravity Forms leads only through `lead_valid`.
+- **Pipedrive, EngageBay or another CRM for sales:** use one source of sales per site. `define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );` hides the Closed sale box and makes the endpoint return no sales, so AWD Ads takes them from the CRM only.
+- Sales sent to Google Ads carry `order_id` `awd-lead-<entry_id>`, so a sale uploaded twice by mistake is ignored by Google Ads.
+
+The Lead Signal page lists other active plugins that can report leads (CallRail, Pipedrive, EngageBay, HubSpot, Site Kit, the Gravity Forms Google Analytics add-on). Tracking added through GTM or pasted scripts is not detected there.
+
 ## Requirements
 
 - WordPress 6.0+
@@ -46,6 +58,7 @@ define( 'AWD_LEAD_SIGNAL_BLOCKED_DOMAINS', array( 'example.com' ) );  // extra e
 define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );                       // turn off the junk filter
 define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );                    // turn off update checks
 define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' );       // lets AWD Ads read closed sales
+define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );                      // sales come from the CRM (e.g. Pipedrive), not from entries
 ```
 
 ## Updates
