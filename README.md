@@ -9,11 +9,21 @@ Built by [AWD Digital](https://awddigital.ca/).
 - **Pushes a `lead_valid` dataLayer event** after a Gravity Forms entry is saved and is not spam, with `form_id`, `form_title`, `entry_id` and SHA-256 hashed email and phone for Google Ads Enhanced Conversions.
 - **Works with every confirmation type.** Text confirmations print the event inline. Page and redirect confirmations get a one-time `?awd_lead=` token, so the event fires once on the thank-you page and never on a refresh, a bookmark or a bot that loads the URL directly.
 - **Captures click IDs** (GCLID, GBRAID, WBRAID) from the landing page and saves them on the entry, for offline conversion imports.
+- **Marks closed sales for AWD Ads.** A "Closed sale (AWD Ads)" box on each Gravity Forms entry lets the client mark a lead as a sale, with its value, currency and date. Only those sales are exposed to AWD Ads, which uploads them to Google Ads as offline conversions. No Google Ads credentials are stored on the site.
 - **Flags common junk as spam**: links in name fields, invalid North American phone numbers, and email domains you block per site. Can be turned off per site.
 
 ## Admin page
 
-AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, and the GTM setup.
+AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, the closed sales for AWD Ads (count, endpoint and whether the key is set), and the GTM setup.
+
+## Closed sales for AWD Ads
+
+1. Open a lead in Forms > Entries, tick "This lead became a sale", enter the value and the sale date, and click Save sale. A note is added to the entry. Untick it to remove the sale.
+2. The sale time sent to Google Ads is 23:59 on the sale date (site time zone), or the current time for today. It is never earlier than one minute after the lead came in and never in the future, because Google Ads rejects those.
+3. AWD Ads reads the sales from `GET /wp-json/awd-lead-signal/v1/sales` with the header `X-AWD-Key: <AWD_LEAD_SIGNAL_ADS_KEY>`. The endpoint is off until that key is set in wp-config.php (an administrator signed in with an application password can also read it).
+   - Parameters: `since` (UTC `Y-m-d H:i:s`; only sales saved or changed after it), `form_id`, `page`, `per_page` (up to 500). Sales are sorted by `updated`, so the last `updated` is the next `since`.
+   - Each sale: `entry_id`, `order_id` (`awd-lead-<entry_id>`, for de-duplication), `form_id`, `form_title`, `lead_time`, `conversion_time` (Google Ads format with the site's offset), `value` (null when blank), `currency`, `updated`, and when present `gclid`, `gbraid`, `wbraid`, `sha256_email_address`, `sha256_phone_number`. Plain email and phone never leave the site.
+4. Clients who track deals in a CRM such as Pipedrive can skip the box: AWD Ads can take won deals from the CRM, as long as the deal carries the lead's GCLID (or its email for a hashed match). Other code can also mark a sale with `AWD_Lead_Signal_Sales::mark( $entry_id, $value, $currency, 'Y-m-d' )`; the actions `awd_lead_signal_sale_saved` and `awd_lead_signal_sale_cleared` fire after each change.
 
 ## Requirements
 
@@ -35,6 +45,7 @@ define( 'AWD_LEAD_SIGNAL_FORMS', array( 1, 2 ) );                     // only th
 define( 'AWD_LEAD_SIGNAL_BLOCKED_DOMAINS', array( 'example.com' ) );  // extra email domains to mark as spam
 define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );                       // turn off the junk filter
 define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );                    // turn off update checks
+define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' );       // lets AWD Ads read closed sales
 ```
 
 ## Updates

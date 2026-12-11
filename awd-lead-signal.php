@@ -3,8 +3,8 @@
  * Plugin Name:       AWD Lead Signal
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
- * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, and flags common junk submissions as spam.
- * Version:           1.2.1
+ * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, lets the client mark a lead as a closed sale with its value and date for AWD Ads, and flags common junk submissions as spam.
+ * Version:           1.3.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -25,17 +25,23 @@
  *   define( 'AWD_LEAD_SIGNAL_BLOCKED_DOMAINS', array( 'example.com' ) ); // extra email domains to mark as spam
  *   define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );            // turn off the junk filter
  *   define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );         // turn off update checks
+ *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales
+ *
+ * Closed sales for AWD Ads: see includes/class-awd-lead-signal-sales.php.
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.2.1' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.3.0' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
 // Updates from GitHub releases (public repository, no token needed).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-updater.php';
 AWD_Lead_Signal_Updater::init();
+
+// Closed sales for AWD Ads (box on the entry page and REST endpoint).
+require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-sales.php';
 
 // Lead Signal page under the shared AWD Digital admin menu.
 if ( is_admin() ) {
@@ -142,6 +148,26 @@ final class AWD_Lead_Signal {
 	}
 
 	private static function build_payload( $form, $entry ) {
+		$lead = array(
+			'form_id'    => (int) rgar( $form, 'id' ),
+			'form_title' => (string) rgar( $form, 'title' ),
+			'entry_id'   => (string) rgar( $entry, 'id' ),
+		);
+		$lead = array_merge( $lead, self::hashed_identifiers( $form, $entry ) );
+
+		return array(
+			'event' => 'lead_valid',
+			'lead'  => $lead,
+		);
+	}
+
+	/**
+	 * SHA-256 of the first email and phone fields, normalized the way Google asks.
+	 * Used by the lead_valid event and by the closed sales sent to AWD Ads.
+	 *
+	 * @return array sha256_email_address and sha256_phone_number, when present.
+	 */
+	public static function hashed_identifiers( $form, $entry ) {
 		$email = '';
 		$phone = '';
 		foreach ( (array) rgar( $form, 'fields' ) as $field ) {
@@ -154,25 +180,16 @@ final class AWD_Lead_Signal {
 			}
 		}
 
-		$lead = array(
-			'form_id'    => (int) rgar( $form, 'id' ),
-			'form_title' => (string) rgar( $form, 'title' ),
-			'entry_id'   => (string) rgar( $entry, 'id' ),
-		);
-
+		$out   = array();
 		$email = self::normalize_email( $email );
 		if ( '' !== $email ) {
-			$lead['sha256_email_address'] = hash( 'sha256', $email );
+			$out['sha256_email_address'] = hash( 'sha256', $email );
 		}
 		$phone = self::normalize_phone( $phone );
 		if ( '' !== $phone ) {
-			$lead['sha256_phone_number'] = hash( 'sha256', $phone );
+			$out['sha256_phone_number'] = hash( 'sha256', $phone );
 		}
-
-		return array(
-			'event' => 'lead_valid',
-			'lead'  => $lead,
-		);
+		return $out;
 	}
 
 	private static function script( $payload ) {
@@ -319,5 +336,6 @@ final class AWD_Lead_Signal {
 add_action( 'plugins_loaded', function () {
 	if ( class_exists( 'GFForms' ) ) {
 		AWD_Lead_Signal::init();
+		AWD_Lead_Signal_Sales::init();
 	}
 }, 20 );

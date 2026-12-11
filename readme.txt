@@ -4,7 +4,7 @@ Tags: gravity forms, google tag manager, google ads, conversions, spam
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,6 +18,7 @@ AWD Lead Signal makes Google Ads and GA4 count real leads only.
 * Hashed email and phone for Google Ads Enhanced Conversions
 * Works with text, page and redirect confirmations (one-time token, no double counting on refresh)
 * Saves GCLID, GBRAID and WBRAID on each entry for offline conversion imports
+* Mark a lead as a closed sale, with its value and date, so AWD Ads can report it to Google Ads
 * Flags common junk as spam: links in name fields, invalid North American phone numbers and blocked email domains
 
 Looking to add more features? Contact AWD Digital at https://awddigital.ca/
@@ -28,6 +29,11 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.3.0 =
+* New "Closed sale (AWD Ads)" box on each Gravity Forms entry: mark a lead as a sale with its value, currency and date, or remove the mark. Each change adds a note to the entry, and Sale value and Sale date can be shown as columns in the entries list.
+* New endpoint for AWD Ads, /wp-json/awd-lead-signal/v1/sales, that lists only closed sales with their click IDs and hashed email and phone, for Google Ads offline conversions. Off until AWD_LEAD_SIGNAL_ADS_KEY is set in wp-config.php.
+* The Lead Signal page shows the closed sales count, the endpoint and whether the key is set.
 
 = 1.2.1 =
 * Fixed the Forms table on the Lead Signal page.

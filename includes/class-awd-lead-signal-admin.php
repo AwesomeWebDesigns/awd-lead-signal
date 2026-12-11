@@ -3,7 +3,7 @@
  * Lead Signal page under AWD Digital in the admin menu.
  *
  * Read-only status: which Gravity Forms fire lead_valid, junk filter settings,
- * entries the junk filter caught recently, and the GTM setup.
+ * entries the junk filter caught recently, closed sales for AWD Ads, and the GTM setup.
  *
  * @package AWD_Lead_Signal
  */
@@ -66,6 +66,8 @@ class AWD_Lead_Signal_Admin {
 		$limited   = defined( 'AWD_LEAD_SIGNAL_FORMS' );
 		$updates   = ! ( defined( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES' ) && AWD_LEAD_SIGNAL_DISABLE_UPDATES );
 		$junk      = $gf_active ? self::junk_counts( $forms ) : array();
+		$ads_key   = AWD_Lead_Signal_Sales::key_configured();
+		$sales     = $gf_active ? AWD_Lead_Signal_Sales::count_recent( 90 ) : 0;
 		$yes       = '<span style="color:#008a20">Yes</span>';
 		$no        = '<span style="color:#b32d2e">No</span>';
 		?>
@@ -84,6 +86,7 @@ class AWD_Lead_Signal_Admin {
 					<tr><td>Junk filter</td><td><?php echo $junk_on ? $yes . ' (links in name fields, invalid North American phone numbers, blocked email domains)' : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>Blocked email domains</td><td><?php echo $blocked ? esc_html( implode( ', ', $blocked ) ) : 'None'; ?></td></tr>
 					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry)</td></tr>
+					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (set AWD_LEAD_SIGNAL_ADS_KEY)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 				</tbody>
 			</table>
@@ -108,6 +111,17 @@ class AWD_Lead_Signal_Admin {
 					</tbody>
 				</table>
 			<?php endif; ?>
+
+			<h2>Closed sales for AWD Ads</h2>
+			<p>Open a lead in Forms &gt; Entries and use the <strong>Closed sale (AWD Ads)</strong> box to mark it as a sale with its value and date. AWD Ads reads only those sales and reports them to Google Ads, so campaigns learn which clicks became customers. No Google Ads account details are stored on this site.</p>
+			<table class="widefat striped" style="max-width:900px">
+				<tbody>
+					<tr><td style="width:260px">Sales saved in the last 90 days</td><td><?php echo (int) $sales; ?></td></tr>
+					<tr><td>Endpoint for AWD Ads</td><td><code><?php echo esc_html( rest_url( AWD_Lead_Signal_Sales::REST_NS . '/sales' ) ); ?></code></td></tr>
+					<tr><td>Access</td><td><?php echo $ads_key ? 'Header <code>X-AWD-Key</code> with the key from wp-config.php' : 'Off until <code>AWD_LEAD_SIGNAL_ADS_KEY</code> (32 or more random characters) is set in wp-config.php'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+				</tbody>
+			</table>
+			<p class="description">If the client tracks deals in a CRM such as Pipedrive, AWD Ads can take won deals from the CRM instead. For that, the deal needs the lead's GCLID, or its email for a hashed match.</p>
 
 			<h2>Google Tag Manager setup</h2>
 			<ol>
