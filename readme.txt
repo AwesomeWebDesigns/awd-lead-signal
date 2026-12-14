@@ -32,6 +32,7 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 == Changelog ==
 
 = 1.4.5 =
+* New Sales by channel tab on the Lead Signal page: paid orders and revenue by Medium and Source for any date range (today, last week, month to date, last month, quarter, year, all time or custom dates), compared with the previous period or the previous year, and month by month side by side for longer ranges. It reads the Medium and Source stored on each order, so long ranges load quickly.
 * Email sources from HubSpot name the tool that sent the email (ActiveCampaign, AutomateWoo...), not the campaign. The tool comes from the campaign's own orders on the site, or from the tool the site sends email with most. The campaign shows in the order box.
 * A renewal paid from an email or an ad shows that visit as its second attribution.
 * Emoji in stored names no longer turn into codes like "ud83c".

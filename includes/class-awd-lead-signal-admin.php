@@ -90,63 +90,6 @@ class AWD_Lead_Signal_Admin {
 		return $found;
 	}
 
-	/** WooCommerce orders and revenue by channel for one month. */
-	private static function render_orders() {
-		$month  = isset( $_GET['awd_month'] ) ? sanitize_text_field( wp_unslash( $_GET['awd_month'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		$month  = preg_match( '/^\d{4}-\d{2}$/', $month ) ? $month : wp_date( 'Y-m' );
-		$report = AWD_Lead_Signal_Orders::report( $month );
-		$total  = $report['total'];
-		$money  = function ( $amount ) use ( $report ) {
-			return function_exists( 'wc_price' ) ? wp_strip_all_tags( wc_price( $amount, array( 'currency' => $report['currency'] ) ) ) : number_format_i18n( $amount, 2 );
-		};
-		$months = array();
-		$first  = new DateTimeImmutable( wp_date( 'Y-m' ) . '-01', wp_timezone() );
-		for ( $i = 0; $i < 13; $i++ ) {
-			$months[] = $first->modify( "-{$i} months" )->format( 'Y-m' );
-		}
-		?>
-		<h2 id="awd-orders">WooCommerce orders by channel</h2>
-		<p>Paid orders (processing and completed) placed in the month, by where the shopper came from. Revenue is the order total less refunds, taxes and shipping included. Orders placed before Lead Signal ran, or without its cookie, use the buyer's source in HubSpot when a token is saved below, and WooCommerce's own origin data otherwise.</p>
-		<form method="get" style="margin:0 0 10px">
-			<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>">
-			<label for="awd_month">Month</label>
-			<select id="awd_month" name="awd_month">
-				<?php foreach ( $months as $m ) : ?>
-					<option value="<?php echo esc_attr( $m ); ?>" <?php selected( $m, $month ); ?>><?php echo esc_html( wp_date( 'F Y', ( new DateTimeImmutable( $m . '-15', wp_timezone() ) )->getTimestamp() ) ); ?></option>
-				<?php endforeach; ?>
-			</select>
-			<button type="submit" class="button">Show</button>
-		</form>
-		<table class="widefat striped" style="max-width:900px">
-			<thead><tr><th>Channel (Medium: Source)</th><th style="text-align:right">Orders</th><th style="text-align:right">Revenue</th><th style="text-align:right">Share of revenue</th></tr></thead>
-			<tbody>
-			<?php foreach ( $report['mediums'] as $medium => $row ) : ?>
-				<tr>
-					<td><strong><?php echo esc_html( $medium ); ?></strong></td>
-					<td style="text-align:right"><strong><?php echo (int) $row['orders']; ?></strong></td>
-					<td style="text-align:right"><strong><?php echo esc_html( $money( $row['revenue'] ) ); ?></strong></td>
-					<td style="text-align:right"><strong><?php echo $total['revenue'] > 0 ? esc_html( number_format_i18n( 100 * $row['revenue'] / $total['revenue'], 1 ) . '%' ) : '&ndash;'; ?></strong></td>
-				</tr>
-				<?php foreach ( $row['sources'] as $source => $srow ) : ?>
-					<tr>
-						<td style="padding-left:24px"><?php echo esc_html( $medium . ': ' . $source ); ?></td>
-						<td style="text-align:right"><?php echo (int) $srow['orders']; ?></td>
-						<td style="text-align:right"><?php echo esc_html( $money( $srow['revenue'] ) ); ?></td>
-						<td style="text-align:right"><?php echo $total['revenue'] > 0 ? esc_html( number_format_i18n( 100 * $srow['revenue'] / $total['revenue'], 1 ) . '%' ) : '&ndash;'; ?></td>
-					</tr>
-				<?php endforeach; ?>
-			<?php endforeach; ?>
-			<?php if ( ! $report['channels'] ) : ?>
-				<tr><td colspan="4">No paid orders in this month.</td></tr>
-			<?php else : ?>
-				<tr><td><strong>Total</strong></td><td style="text-align:right"><strong><?php echo (int) $total['orders']; ?></strong></td><td style="text-align:right"><strong><?php echo esc_html( $money( $total['revenue'] ) ); ?></strong></td><td></td></tr>
-			<?php endif; ?>
-			</tbody>
-		</table>
-		<p class="description">Google Ads needs the ad's GCLID (auto-tagging) and social ads need UTM tags such as utm_medium=paid_social, otherwise their orders show as organic social or referral. The Channel column in WooCommerce &gt; Orders and the Order source box on each order show the details.</p>
-		<?php
-	}
-
 	public static function render() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
@@ -168,6 +111,23 @@ class AWD_Lead_Signal_Admin {
 		?>
 		<div class="wrap">
 			<h1>AWD Lead Signal <span style="font-size:13px;font-weight:400;color:#646970">v<?php echo esc_html( AWD_LEAD_SIGNAL_VERSION ); ?></span></h1>
+			<?php
+			$tab = $shop && isset( $_GET['tab'] ) && 'channels' === sanitize_key( wp_unslash( $_GET['tab'] ) ) ? 'channels' : 'status'; // phpcs:ignore WordPress.Security.NonceVerification
+			if ( $shop ) :
+				$base = admin_url( 'admin.php?page=' . self::SLUG );
+				?>
+				<nav class="nav-tab-wrapper" style="margin-bottom:16px">
+					<a href="<?php echo esc_url( $base ); ?>" class="nav-tab<?php echo 'status' === $tab ? ' nav-tab-active' : ''; ?>">Status</a>
+					<a href="<?php echo esc_url( add_query_arg( 'tab', 'channels', $base ) ); ?>" class="nav-tab<?php echo 'channels' === $tab ? ' nav-tab-active' : ''; ?>">Sales by channel</a>
+				</nav>
+			<?php endif; ?>
+			<?php if ( 'channels' === $tab ) : ?>
+				<?php AWD_Lead_Signal_Report::render(); ?>
+		</div>
+				<?php
+				return;
+			endif;
+			?>
 			<p>Sends a <code>lead_valid</code> event to Google Tag Manager only for Gravity Forms entries that are not spam, so Google Ads and GA4 count real leads only.</p>
 
 			<?php if ( ! $gf_active && ! $shop ) : ?>
@@ -228,7 +188,7 @@ class AWD_Lead_Signal_Admin {
 
 			<?php
 			if ( $shop ) {
-				self::render_orders();
+				echo '<h2>WooCommerce orders by channel</h2><p>Orders and revenue by Medium and Source, for any date range and compared with an earlier period, are in the <a href="' . esc_url( add_query_arg( 'tab', 'channels', admin_url( 'admin.php?page=' . self::SLUG ) ) ) . '">Sales by channel</a> tab.</p>';
 				AWD_Lead_Signal_HubSpot::render();
 			}
 			?>

@@ -52,6 +52,7 @@ final class AWD_Lead_Signal_Orders {
 	const WC_PREFIX    = '_wc_order_attribution_';
 	const META_MEDIUM   = '_awd_medium';
 	const META_MEDIUM_V = '_awd_medium_v';
+	const META_SOURCE   = '_awd_source';
 	const MEDIUM_HOOK   = 'awd_lead_signal_medium_backfill';
 	const MEDIUM_HOURLY = 'awd_lead_signal_medium_hourly';
 	const MEDIUM_OPTION = 'awd_lead_signal_medium_version';
@@ -1004,8 +1005,8 @@ final class AWD_Lead_Signal_Orders {
 			$order = $order_or_id instanceof WC_Order ? $order_or_id : wc_get_order( $order_or_id );
 			if ( $order ) {
 				$d = self::describe( $order );
-				if ( (string) $order->get_meta( self::META_MEDIUM ) !== self::medium_key( $d['channel'] ) ) {
-					self::store_medium( $order, $d['channel'], false );
+				if ( (string) $order->get_meta( self::META_MEDIUM ) !== self::medium_key( $d['channel'] ) || (string) $order->get_meta( self::META_SOURCE ) !== $d['source'] ) {
+					self::store_medium( $order, $d['channel'], false, $d['source'] );
 				}
 				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
 				if ( '' !== $d['second'] ) {
@@ -1030,14 +1031,22 @@ final class AWD_Lead_Signal_Orders {
 	 * @param WC_Order|int $order   Order or ID.
 	 * @param string|null  $channel Channel key, worked out when null.
 	 * @param bool         $stamp   Mark the order as sorted for this version (false: only fix the Medium, the background run still checks it).
+	 * @param string|null  $source  Source name shown after the Medium, worked out when null.
 	 */
-	public static function store_medium( $order, $channel = null, $stamp = true ) {
+	public static function store_medium( $order, $channel = null, $stamp = true, $source = null ) {
 		$order = $order instanceof WC_Order ? $order : wc_get_order( $order );
 		if ( ! $order instanceof WC_Order || 'shop_order' !== $order->get_type() ) {
 			return;
 		}
-		$channel = null === $channel ? self::channel_for( $order ) : $channel;
-		$values = array( self::META_MEDIUM => self::medium_key( $channel ) );
+		if ( null === $channel || null === $source ) {
+			$d       = self::describe( $order );
+			$channel = null === $channel ? $d['channel'] : $channel;
+			$source  = null === $source ? $d['source'] : $source;
+		}
+		$values = array(
+			self::META_MEDIUM => self::medium_key( $channel ),
+			self::META_SOURCE => (string) $source,
+		);
 		if ( $stamp ) {
 			$values[ self::META_MEDIUM_V ] = self::medium_stamp();
 		}

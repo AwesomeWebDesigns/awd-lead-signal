@@ -11,7 +11,7 @@ Built by [AWD Digital](https://awddigital.ca/).
 - **Captures click IDs** (GCLID, GBRAID, WBRAID) from the landing page and saves them on the entry, for offline conversion imports.
 - **Marks closed sales for AWD Ads.** A "Closed sale (AWD Ads)" box on each Gravity Forms entry lets the client mark a lead as a sale, with its value, currency and date. Only those sales are exposed to AWD Ads, which uploads them to Google Ads as offline conversions. No Google Ads credentials are stored on the site.
 - **Flags common junk as spam**: links in name fields, invalid North American phone numbers, and email domains you block per site. Can be turned off per site.
-- **Knows where each WooCommerce order came from** (only on sites with WooCommerce): Google Ads, Microsoft Ads, paid social, organic search, organic social, AI assistants, email, referral, direct and more, with a monthly orders and revenue report by channel. See below.
+- **Knows where each WooCommerce order came from** (only on sites with WooCommerce): Google Ads, Microsoft Ads, paid social, organic search, organic social, AI assistants, email, referral, direct and more, with an orders and revenue report by channel for any date range. See below.
 
 ## Admin page
 
@@ -42,7 +42,7 @@ Where to see it:
 
 - WooCommerce > Orders: a **Channel** column.
 - Each order: an **Order source (AWD Lead Signal)** box with the channel, source, medium, campaign, referrer, landing page, first visit and whether there is a Google Ads click.
-- AWD Digital > Lead Signal: **WooCommerce orders by channel** for any of the last 13 months (paid orders, revenue less refunds).
+- AWD Digital > Lead Signal > **Sales by channel** tab: paid orders and revenue less refunds by Medium and Source for any date range (presets like WooCommerce's reports, or custom dates), compared with the previous period or year, plus month by month for longer ranges.
 
 For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
 

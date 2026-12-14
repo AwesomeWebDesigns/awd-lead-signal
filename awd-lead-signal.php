@@ -57,6 +57,7 @@ require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-hubspot.php';
 if ( is_admin() ) {
 	require_once AWD_LEAD_SIGNAL_DIR . 'includes/awd-digital-menu.php';
 	require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-admin.php';
+	require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-report.php';
 	AWD_Lead_Signal_Admin::init();
 }
 
