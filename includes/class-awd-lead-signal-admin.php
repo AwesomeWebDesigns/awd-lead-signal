@@ -174,7 +174,7 @@ class AWD_Lead_Signal_Admin {
 					<tr><td style="width:260px">Forms that fire lead_valid</td><td><?php echo $limited ? 'Only the forms set in AWD_LEAD_SIGNAL_FORMS' : 'All forms'; ?></td></tr>
 					<tr><td>Junk filter</td><td><?php echo $junk_on ? $yes . ' (links in name fields, invalid North American phone numbers, blocked email domains)' : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>Blocked email domains</td><td><?php echo $blocked ? esc_html( implode( ', ', $blocked ) ) : 'None'; ?></td></tr>
-					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry)</td></tr>
+					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry; hidden fields with parameter gclid, gbraid or wbraid filled on submission; merge tags {awd_gclid}, {awd_gbraid}, {awd_wbraid})</td></tr>
 					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (set AWD_LEAD_SIGNAL_ADS_KEY)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php if ( $shop ) : ?>

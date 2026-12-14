@@ -72,6 +72,9 @@ final class AWD_Lead_Signal {
 		add_action( 'wp_head', array( __CLASS__, 'print_pending' ), 1 );
 		add_action( 'gform_entry_created', array( __CLASS__, 'save_click_ids' ), 10, 2 );
 		add_filter( 'gform_entry_meta', array( __CLASS__, 'register_entry_meta' ), 10, 2 );
+		add_filter( 'gform_save_field_value', array( __CLASS__, 'fill_click_field' ), 10, 4 );
+		add_filter( 'gform_replace_merge_tags', array( __CLASS__, 'replace_click_merge_tags' ), 10, 3 );
+		add_filter( 'gform_custom_merge_tags', array( __CLASS__, 'add_click_merge_tags' ), 10, 4 );
 		add_filter( 'gform_entry_is_spam', array( __CLASS__, 'junk_filter' ), 20, 3 );
 	}
 
@@ -271,6 +274,75 @@ final class AWD_Lead_Signal {
 				gform_update_meta( $entry['id'], 'awd_' . $key, $data[ $key ], $form['id'] );
 			}
 		}
+	}
+
+	/**
+	 * Click IDs from the cookie set on the landing page, validated.
+	 */
+	private static function cookie_click_ids() {
+		if ( empty( $_COOKIE[ self::CLICK_COOKIE ] ) ) {
+			return array();
+		}
+		$data = json_decode( wp_unslash( $_COOKIE[ self::CLICK_COOKIE ] ), true ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		if ( ! is_array( $data ) ) {
+			return array();
+		}
+		$ids = array();
+		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
+			if ( ! empty( $data[ $key ] ) && is_string( $data[ $key ] ) && preg_match( '/^[A-Za-z0-9_\-]{10,200}$/', $data[ $key ] ) ) {
+				$ids[ $key ] = $data[ $key ];
+			}
+		}
+		return $ids;
+	}
+
+	/**
+	 * Fills a field whose dynamic population parameter is gclid, gbraid or
+	 * wbraid from the click cookie when the page URL didn't fill it (the
+	 * visitor landed on another page first). Runs on submission, so cached
+	 * pages never carry another visitor's click ID. A CRM feed can then map
+	 * the field like any other.
+	 */
+	public static function fill_click_field( $value, $entry, $field, $form ) {
+		if ( '' !== (string) $value || ! is_object( $field ) || empty( $field->inputName ) ) {
+			return $value;
+		}
+		$key = strtolower( trim( (string) $field->inputName ) );
+		if ( ! in_array( $key, array( 'gclid', 'gbraid', 'wbraid' ), true ) ) {
+			return $value;
+		}
+		$ids = self::cookie_click_ids();
+		return isset( $ids[ $key ] ) ? $ids[ $key ] : $value;
+	}
+
+	/**
+	 * Merge tags {awd_gclid}, {awd_gbraid} and {awd_wbraid} for notifications
+	 * and add-on feeds that accept merge tags.
+	 */
+	public static function replace_click_merge_tags( $text, $form, $entry ) {
+		if ( false === strpos( (string) $text, '{awd_' ) ) {
+			return $text;
+		}
+		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
+			$tag = '{awd_' . $key . '}';
+			if ( false === strpos( $text, $tag ) ) {
+				continue;
+			}
+			$val = ( is_array( $entry ) && ! empty( $entry['id'] ) ) ? (string) gform_get_meta( $entry['id'], 'awd_' . $key ) : '';
+			if ( '' === $val ) {
+				$ids = self::cookie_click_ids();
+				$val = isset( $ids[ $key ] ) ? $ids[ $key ] : '';
+			}
+			$text = str_replace( $tag, $val, $text );
+		}
+		return $text;
+	}
+
+	public static function add_click_merge_tags( $merge_tags, $form_id, $fields, $element_id ) {
+		foreach ( array( 'gclid' => 'GCLID', 'gbraid' => 'GBRAID', 'wbraid' => 'WBRAID' ) as $key => $label ) {
+			$merge_tags[] = array( 'label' => $label . ' (AWD Lead Signal)', 'tag' => '{awd_' . $key . '}' );
+		}
+		return $merge_tags;
 	}
 
 	public static function register_entry_meta( $meta, $form_id ) {
