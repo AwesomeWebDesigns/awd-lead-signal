@@ -17,7 +17,15 @@
  *   an ad click still counts for the ad ("last non-direct click", like GA4).
  *   When the order is placed the touch is saved on the order and classified.
  *   Orders without our cookie (placed before this version, or with the cookie
- *   blocked) are classified from WooCommerce's own order attribution data.
+ *   blocked) are classified from WooCommerce's own order attribution data,
+ *   reading the click ID from the session's landing page URL, because
+ *   WooCommerce's own source type calls a Google Ads click "organic" when the
+ *   ad has no UTM tags.
+ *
+ *   Google Ads click wins (like Google Ads' own attribution): when the shopper
+ *   clicked a Google ad in the last 90 days, a later organic, social, referral
+ *   or direct visit does not take the order away from Google Ads. Another paid
+ *   click (Microsoft Ads, paid social, tagged ads) or an email still does.
  *
  * No dataLayer events or tags are added, so this never counts a purchase twice
  * next to GTM4WP, EngageBay, Site Kit or another plugin that sends purchases.
@@ -48,6 +56,9 @@ final class AWD_Lead_Signal_Orders {
 
 	/** Click IDs that only exist on ad clicks in social networks (TikTok, LinkedIn, X, Snapchat). */
 	const PAID_SOCIAL_CLICKS = array( 'ttclid', 'li_fat_id', 'twclid', 'ScCid' );
+
+	/** Channels a Google Ads click in the last 90 days takes the order from. */
+	const ADS_OVERRIDES = array( 'organic_search', 'organic_social', 'ai', 'referral', 'direct', 'other_campaign', 'unknown' );
 
 	/** Channel keys and their labels, in the order the report lists them. */
 	public static function channels() {
@@ -190,7 +201,9 @@ final class AWD_Lead_Signal_Orders {
 
 		if ( $last ) {
 			$order->update_meta_data( self::META_TOUCH, wp_json_encode( $last ) );
-			$order->update_meta_data( self::META_CHANNEL, self::classify( $last ) );
+			$order->update_meta_data( self::META_CHANNEL, self::prefer_ads( self::classify( $last ), (bool) $clicks ) );
+		} elseif ( $clicks ) {
+			$order->update_meta_data( self::META_CHANNEL, 'google_ads' );
 		}
 		if ( $first ) {
 			$order->update_meta_data( self::META_FIRST, wp_json_encode( $first ) );
@@ -209,22 +222,41 @@ final class AWD_Lead_Signal_Orders {
 
 	/** The order's channel: saved at checkout, or worked out from WooCommerce's attribution data. */
 	public static function channel_for( WC_Order $order ) {
-		$saved = (string) $order->get_meta( self::META_CHANNEL );
+		$has_click = self::has_ads_click( $order );
+		$saved     = (string) $order->get_meta( self::META_CHANNEL );
 		if ( '' !== $saved && isset( self::channels()[ $saved ] ) ) {
-			return $saved;
+			return self::prefer_ads( $saved, $has_click );
 		}
 		$type = (string) $order->get_meta( self::WC_PREFIX . 'source_type' );
 		if ( 'admin' === $type || 'admin' === $order->get_created_via() ) {
 			return 'manual';
 		}
-		if ( 'typein' === $type ) {
-			return 'direct';
-		}
 		$touch = self::touch_from_woocommerce( $order );
 		if ( $touch ) {
-			return self::classify( $touch );
+			return self::prefer_ads( self::classify( $touch ), $has_click );
 		}
-		return 'unknown';
+		if ( 'typein' === $type ) {
+			return self::prefer_ads( 'direct', $has_click );
+		}
+		return $has_click ? 'google_ads' : 'unknown';
+	}
+
+	/** Google Ads click ID saved on the order (from our 90-day click cookie). */
+	public static function has_ads_click( WC_Order $order ) {
+		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
+			if ( '' !== (string) $order->get_meta( '_awd_' . $key ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A Google Ads click in the last 90 days wins over a later unpaid visit.
+	 * Pure function, easy to test.
+	 */
+	public static function prefer_ads( $channel, $has_click ) {
+		return ( $has_click && in_array( $channel, self::ADS_OVERRIDES, true ) ) ? 'google_ads' : $channel;
 	}
 
 	/** The last touch saved on the order, or one built from WooCommerce's attribution data. */
@@ -235,9 +267,11 @@ final class AWD_Lead_Signal_Orders {
 
 	/** WooCommerce (8.5+) stores its own origin on each order; read it in the same shape as our touch. */
 	public static function touch_from_woocommerce( WC_Order $order ) {
-		$type = (string) $order->get_meta( self::WC_PREFIX . 'source_type' );
+		$type  = (string) $order->get_meta( self::WC_PREFIX . 'source_type' );
+		$entry = self::touch_from_url( (string) $order->get_meta( self::WC_PREFIX . 'session_entry' ) );
 		if ( '' === $type || in_array( $type, array( 'typein', 'admin', 'unknown' ), true ) ) {
-			return array();
+			// WooCommerce saw no source, but the landing page may still carry a click ID or tags.
+			return ( 'admin' !== $type && ( ! empty( $entry['click'] ) || ! empty( $entry['source'] ) || ! empty( $entry['medium'] ) ) ) ? $entry : array();
 		}
 		$touch = array();
 		$map   = array(
@@ -270,7 +304,57 @@ final class AWD_Lead_Signal_Orders {
 		if ( 'mobile_app' === $type && empty( $touch['source'] ) ) {
 			$touch['source'] = 'mobile_app';
 		}
+		// The landing page URL keeps the click ID (gclid, msclkid, fbclid...) that WooCommerce's source type ignores.
+		if ( ! empty( $entry['click'] ) ) {
+			$touch['click'] = $entry['click'];
+			if ( ! empty( $entry['click_id'] ) ) {
+				$touch['click_id'] = $entry['click_id'];
+			}
+			if ( 'organic' === ( $touch['medium'] ?? '' ) ) {
+				unset( $touch['medium'] ); // "organic" was WooCommerce's guess from the referrer, not a tag.
+			}
+		}
+		if ( ! empty( $entry['lp'] ) ) {
+			$touch['lp'] = $entry['lp'];
+		}
 		return self::clean_touch( $touch );
+	}
+
+	/**
+	 * Click ID, UTM tags and path from a landing page URL. Pure function, easy to test.
+	 *
+	 * @param string $url Full URL, as WooCommerce saves it in session_entry.
+	 * @return array Touch keys found (click, click_id, source, medium, campaign, term, content, lp).
+	 */
+	public static function touch_from_url( $url ) {
+		$url = trim( (string) $url );
+		if ( '' === $url ) {
+			return array();
+		}
+		$parts = function_exists( 'wp_parse_url' ) ? wp_parse_url( $url ) : parse_url( $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! is_array( $parts ) ) {
+			return array();
+		}
+		$touch = array();
+		if ( ! empty( $parts['query'] ) ) {
+			parse_str( html_entity_decode( $parts['query'] ), $q );
+			foreach ( array( 'source', 'medium', 'campaign', 'term', 'content' ) as $key ) {
+				if ( isset( $q[ 'utm_' . $key ] ) && is_scalar( $q[ 'utm_' . $key ] ) && '' !== trim( (string) $q[ 'utm_' . $key ] ) ) {
+					$touch[ $key ] = substr( (string) $q[ 'utm_' . $key ], 0, 100 );
+				}
+			}
+			foreach ( self::CLICK_KEYS as $key ) {
+				if ( isset( $q[ $key ] ) && is_scalar( $q[ $key ] ) && '' !== (string) $q[ $key ] ) {
+					$touch['click']    = $key;
+					$touch['click_id'] = substr( (string) $q[ $key ], 0, 200 );
+					break;
+				}
+			}
+		}
+		if ( ! empty( $parts['path'] ) ) {
+			$touch['lp'] = substr( (string) $parts['path'], 0, 150 );
+		}
+		return $touch;
 	}
 
 	/**
@@ -432,7 +516,7 @@ final class AWD_Lead_Signal_Orders {
 		$channel = self::channel_for( $order );
 		$touch   = self::touch_for( $order );
 		$first   = json_decode( (string) $order->get_meta( self::META_FIRST ), true );
-		$gclid   = '' !== (string) $order->get_meta( '_awd_gclid' ) || '' !== (string) $order->get_meta( '_awd_gbraid' ) || '' !== (string) $order->get_meta( '_awd_wbraid' );
+		$gclid   = self::has_ads_click( $order ) || in_array( $touch['click'] ?? '', array( 'gclid', 'gbraid', 'wbraid' ), true );
 		$from_wc = '' === (string) $order->get_meta( self::META_CHANNEL );
 		$rows    = array(
 			'Source'       => $touch['source'] ?? '',
@@ -505,7 +589,7 @@ final class AWD_Lead_Signal_Orders {
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month ) ) {
 			$month = wp_date( 'Y-m' );
 		}
-		$key    = 'awd_ls_orders_' . str_replace( '-', '_', $month );
+		$key    = 'awd_ls_orders_' . str_replace( array( '-', '.' ), '_', AWD_LEAD_SIGNAL_VERSION . '_' . $month );
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) ) {
 			return $cached;
