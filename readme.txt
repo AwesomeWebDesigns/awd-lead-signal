@@ -1,10 +1,10 @@
 === AWD Lead Signal ===
 Contributors: awddigital
-Tags: gravity forms, google tag manager, google ads, conversions, spam
+Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,15 +20,24 @@ AWD Lead Signal makes Google Ads and GA4 count real leads only.
 * Saves GCLID, GBRAID and WBRAID on each entry for offline conversion imports
 * Mark a lead as a closed sale, with its value and date, so AWD Ads can report it to Google Ads
 * Flags common junk as spam: links in name fields, invalid North American phone numbers and blocked email domains
+* On WooCommerce stores: the channel of every order (Google Ads, organic search, social, paid social, email, referral, direct...) with a monthly report by channel
 
 Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 
 == Installation ==
 
-1. Upload and activate the plugin. Gravity Forms must be active.
+1. Upload and activate the plugin. Gravity Forms runs the lead features; WooCommerce runs the order channels.
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.0 =
+* WooCommerce order channels (only when WooCommerce is active, with or without Gravity Forms): each order records where the shopper came from, as Google Ads, Microsoft Ads, paid social, other paid ads, organic search, organic social, AI assistants, email, referral, other campaign, direct or manual order, from click IDs, UTM tags and the referring site. The last visit with a source counts, so a later typed or bookmarked visit does not hide the ad or post that brought the shopper.
+* The Google Ads click ID (GCLID, GBRAID, WBRAID) is saved on the order, with hashed billing email and phone, for AWD Ads.
+* New Channel column in WooCommerce > Orders, Order source box on each order, and a WooCommerce orders by channel report (orders, revenue, share) per month on the Lead Signal page. Orders from before this version use WooCommerce's own origin data.
+* New endpoints for AWD Ads: /orders/report (monthly report) and /orders (paid orders with value and click IDs). /orders stays empty until AWD_LEAD_SIGNAL_ORDER_SALES is set, so a store whose purchase tag already reports sales to Google Ads is not counted twice.
+* Adds no purchase events or tags. The Lead Signal page now also flags GTM4WP, Pixel Manager, Google for WooCommerce, Google Analytics for WooCommerce, Facebook for WooCommerce and PixelYourSite.
+* Compatible with WooCommerce HPOS and the checkout block.
 
 = 1.3.0 =
 * New "Closed sale (AWD Ads)" box on each Gravity Forms entry: mark a lead as a sale with its value, currency and date, or remove the mark. Each change adds a note to the entry, and Sale value and Sale date can be shown as columns in the entries list.
