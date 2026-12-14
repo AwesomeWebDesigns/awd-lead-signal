@@ -4,11 +4,11 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.8
+Stable tag: 1.4.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Sends a lead_valid event to Google Tag Manager only for Gravity Forms entries that are not spam, so bots stop counting as leads.
+Counts only real Gravity Forms leads and shows where WooCommerce sales come from.
 
 == Description ==
 
@@ -20,7 +20,11 @@ AWD Lead Signal makes Google Ads and GA4 count real leads only.
 * Saves GCLID, GBRAID and WBRAID on each entry for offline conversion imports
 * Mark a lead as a closed sale, with its value and date, so AWD Ads can report it to Google Ads
 * Flags common junk as spam: links in name fields, invalid North American phone numbers and blocked email domains
-* On WooCommerce stores: the channel of every order (Google Ads, organic search, social, paid social, email, referral, direct...) with a monthly report by channel
+* On WooCommerce stores: the first and second attribution of every order as Medium: Source (Paid search: Google, Organic search: Google, Email: ActiveCampaign, Referral, Direct...), in WooCommerce's Origin column, with a filter by medium
+* Reads Google Ads clicks that Conversion Bridge or another click tracker saved on the order
+* Asks HubSpot where the buyer came from for orders placed before Lead Signal ran (optional HubSpot key)
+* Direct orders show the page the buyer landed on by its title, or "Came back to checkout" for returning buyers
+* Sales by channel tab: orders and revenue by medium and source for any date range, compared with the previous period or year
 
 Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 
@@ -30,6 +34,10 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.9 =
+* The plugin description lists what Lead Signal does now.
+* Other tracking on this site: Conversion Bridge gets its own note (Lead Signal reads its Google Ads clicks), and the EngageBay note is gone.
 
 = 1.4.8 =
 * Direct orders name the page by its title ("Landed on Adults Lower Beginner A1.1") instead of its path, and the order box shows the title with the path.

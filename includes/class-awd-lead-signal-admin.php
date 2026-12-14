@@ -63,7 +63,7 @@ class AWD_Lead_Signal_Admin {
 		$known  = array(
 			'callrail'   => array( 'CallRail', 'CallRail can send its own call and form conversions to Google Ads. Count each form either with lead_valid or with CallRail form tracking, not both, and pick one primary source for calls (CallRail or the Google forwarding number).' ),
 			'pipedrive'  => array( 'Pipedrive', 'Sales can come from Pipedrive instead of the box on each entry. Set AWD_LEAD_SIGNAL_SALES_SOURCE to crm on this site so AWD Ads uses only one of them.' ),
-			'engagebay'  => array( 'EngageBay', 'If EngageBay forms or its tracking code also report conversions to Google Ads or GA4, count Gravity Forms leads only through lead_valid. If sales are tracked as EngageBay deals, set AWD_LEAD_SIGNAL_SALES_SOURCE to crm so AWD Ads uses only one source.' ),
+			'conversion-bridge' => array( 'Conversion Bridge', 'Conversion Bridge saves the Google Ads click on each order, and Lead Signal reads it, so those orders count as Paid search: Google. If Conversion Bridge also sends purchases to Google Ads, leave AWD_LEAD_SIGNAL_ORDER_SALES off or make one of the two conversions secondary, so a sale is not counted twice.' ),
 			'hubspot'    => array( 'HubSpot', 'HubSpot can report form submissions on its own. Count Gravity Forms leads only through lead_valid.' ),
 			'site-kit'   => array( 'Site Kit by Google', 'Site Kit can add its own GA4 or Ads tags. Make sure the conversion tag fires once, from Google Tag Manager.' ),
 			'gravityforms-google-analytics' => array( 'Gravity Forms Google Analytics add-on', 'This add-on can send its own form conversion. Use either it or lead_valid for each form, not both.' ),
