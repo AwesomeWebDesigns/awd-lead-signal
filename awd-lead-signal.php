@@ -3,8 +3,8 @@
  * Plugin Name:       AWD Lead Signal
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
- * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons.
- * Version:           1.4.9
+ * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons, and saves Google Ads lead form leads as Gravity Forms entries so the usual emails and feeds run.
+ * Version:           1.5.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -36,7 +36,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.9' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.5.0' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -52,6 +52,10 @@ require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-orders.php';
 
 // HubSpot source for older orders (optional, needs a private app token).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-hubspot.php';
+
+// Google Ads lead form webhook (saves leads from the external Google Ads form as Gravity Forms entries).
+require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-gads.php';
+AWD_Lead_Signal_GAds::init();
 
 // Lead Signal page under the shared AWD Digital admin menu.
 if ( is_admin() ) {
@@ -279,7 +283,7 @@ final class AWD_Lead_Signal {
 	}
 
 	public static function register_entry_meta( $meta, $form_id ) {
-		foreach ( array( 'gclid' => 'GCLID', 'gbraid' => 'GBRAID', 'wbraid' => 'WBRAID' ) as $key => $label ) {
+		foreach ( array( 'gclid' => 'GCLID', 'gbraid' => 'GBRAID', 'wbraid' => 'WBRAID', 'gads_lead_id' => 'Google Ads lead ID', 'gads_campaign_id' => 'Google Ads campaign ID' ) as $key => $label ) {
 			$meta[ 'awd_' . $key ] = array(
 				'label'             => $label,
 				'is_numeric'        => false,
