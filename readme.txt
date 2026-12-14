@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,11 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.1 =
+* Google Ads click wins: when the shopper clicked a Google ad in the last 90 days, a later organic search, organic social, referral or direct visit no longer takes the order away from Google Ads (like Google Ads' own attribution). Another paid click or an email still does.
+* Orders classified from WooCommerce's origin data now read the click ID (gclid, gbraid, wbraid, msclkid, fbclid and others) and UTM tags from the session's landing page, instead of trusting WooCommerce's "organic" guess from the referrer.
+* The monthly report is recalculated after an update.
 
 = 1.4.0 =
 * WooCommerce order channels (only when WooCommerce is active, with or without Gravity Forms): each order records where the shopper came from, as Google Ads, Microsoft Ads, paid social, other paid ads, organic search, organic social, AI assistants, email, referral, other campaign, direct or manual order, from click IDs, UTM tags and the referring site. The last visit with a source counts, so a later typed or bookmarked visit does not hide the ad or post that brought the shopper.
