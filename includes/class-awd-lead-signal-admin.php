@@ -241,6 +241,13 @@ class AWD_Lead_Signal_Admin {
 							</td>
 						</tr>
 						<tr>
+							<th scope="row"><label for="awd_gads_campaigns">Campaign names</label></th>
+							<td>
+								<textarea class="large-text code" rows="3" name="awd_gads_campaigns" id="awd_gads_campaigns" placeholder="11774234815 = In-Person Spanish Classes (Local)"><?php echo esc_textarea( $g['campaigns'] ); ?></textarea>
+								<p class="description">One per line: campaign ID = name. Google only sends the campaign ID. Use <code>{gads_campaign}</code> in notification subjects or messages to show the name.</p>
+							</td>
+						</tr>
+						<tr>
 							<th scope="row">Webhook URL</th>
 							<td><code><?php echo esc_html( AWD_Lead_Signal_GAds::url() ); ?></code></td>
 						</tr>

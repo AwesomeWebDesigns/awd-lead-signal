@@ -17,7 +17,8 @@
  * Every entry is marked as coming from the Google Ads lead form:
  *   - Source URL "Google Ads lead form (external)"
  *   - an entry note with the campaign and lead IDs
- *   - entry meta: awd_gads_lead_id, awd_gads_campaign_id, awd_gads_form_id, awd_gclid
+ *   - entry meta: awd_gads_lead_id, awd_gads_campaign_id, awd_gads_campaign, awd_gads_form_id, awd_gclid
+ *   - merge tag {gads_campaign} with the campaign name (names set on the Lead Signal page)
  *
  * Test leads (the "Send test data" button in Google Ads) create an entry
  * marked as a test, skip the add-on feeds and send every notification only to
@@ -40,6 +41,7 @@ final class AWD_Lead_Signal_GAds {
 
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_route' ) );
+		add_filter( 'gform_replace_merge_tags', array( __CLASS__, 'merge_tags' ), 10, 3 );
 	}
 
 	/** Settings: form_id, key, test_to. */
@@ -50,9 +52,34 @@ final class AWD_Lead_Signal_GAds {
 			array(
 				'form_id' => 0,
 				'key'     => '',
-				'test_to' => '',
+				'test_to'   => '',
+				'campaigns' => '',
 			)
 		);
+	}
+
+	/** Campaign name from the "ID = Name" list on the Lead Signal page. */
+	public static function campaign_name( $id ) {
+		$id = trim( (string) $id );
+		if ( '' === $id ) {
+			return '';
+		}
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) self::settings()['campaigns'] ) as $line ) {
+			$parts = array_map( 'trim', explode( '=', $line, 2 ) );
+			if ( 2 === count( $parts ) && $parts[0] === $id && '' !== $parts[1] ) {
+				return $parts[1];
+			}
+		}
+		return 'Campaign ID ' . $id;
+	}
+
+	/** {gads_campaign}: the Google Ads campaign of a lead form entry (empty for other entries). */
+	public static function merge_tags( $text, $form, $entry ) {
+		if ( false === strpos( (string) $text, '{gads_campaign}' ) ) {
+			return $text;
+		}
+		$name = ( is_array( $entry ) && ! empty( $entry['id'] ) ) ? (string) gform_get_meta( $entry['id'], 'awd_gads_campaign' ) : '';
+		return str_replace( '{gads_campaign}', $name, $text );
 	}
 
 	public static function url() {
@@ -102,8 +129,9 @@ final class AWD_Lead_Signal_GAds {
 			return new WP_REST_Response( array( 'status' => 'duplicate' ), 200 );
 		}
 
-		$answers = self::answers( $data );
-		$entry   = self::build_entry( $form, $answers, $data, $is_test );
+		$answers  = self::answers( $data );
+		$campaign = self::campaign_name( isset( $data['campaign_id'] ) ? $data['campaign_id'] : '' );
+		$entry    = self::build_entry( $form, $answers, $data, $is_test, $campaign );
 
 		$entry_id = GFAPI::add_entry( $entry );
 		if ( is_wp_error( $entry_id ) ) {
@@ -115,6 +143,7 @@ final class AWD_Lead_Signal_GAds {
 			'awd_gads_campaign_id' => isset( $data['campaign_id'] ) ? (string) $data['campaign_id'] : '',
 			'awd_gads_form_id'     => isset( $data['form_id'] ) ? (string) $data['form_id'] : '',
 			'awd_gads_test'        => $is_test ? '1' : '',
+			'awd_gads_campaign'    => $campaign,
 		);
 		if ( ! empty( $data['gcl_id'] ) && preg_match( '/^[A-Za-z0-9_\-]{10,200}$/', (string) $data['gcl_id'] ) ) {
 			$meta['awd_gclid'] = (string) $data['gcl_id'];
@@ -130,7 +159,7 @@ final class AWD_Lead_Signal_GAds {
 			0,
 			'AWD Lead Signal',
 			( $is_test ? 'TEST lead from the Google Ads lead form (Send test data). ' : 'Lead from the Google Ads lead form, not the website. ' )
-				. 'Campaign ID: ' . ( $meta['awd_gads_campaign_id'] ?: 'n/a' )
+				. 'Campaign: ' . ( $campaign ?: 'n/a' )
 				. '. Lead ID: ' . ( $lead_id ?: 'n/a' ) . '.'
 				. ( $answers ? "\n" . self::answers_text( $answers ) : '' ),
 			'awd-lead-signal',
@@ -184,7 +213,7 @@ final class AWD_Lead_Signal_GAds {
 	}
 
 	/** Fill the target form's fields by type: name, email, phone, first paragraph field, a text field labelled Date. */
-	private static function build_entry( $form, $answers, $data, $is_test ) {
+	private static function build_entry( $form, $answers, $data, $is_test, $campaign = '' ) {
 		$first = self::val( $answers, 'FIRST_NAME' );
 		$last  = self::val( $answers, 'LAST_NAME' );
 		$full  = self::val( $answers, 'FULL_NAME' );
@@ -196,7 +225,8 @@ final class AWD_Lead_Signal_GAds {
 		$email = sanitize_email( self::val( $answers, array( 'EMAIL', 'WORK_EMAIL' ) ) );
 		$phone = self::val( $answers, array( 'PHONE_NUMBER', 'WORK_PHONE' ) );
 
-		$message = ( $is_test ? '[TEST] ' : '' ) . 'Submitted through the Google Ads lead form (external, not the website).';
+		$message = ( $is_test ? '[TEST] ' : '' ) . 'Submitted through the Google Ads lead form (external, not the website).'
+			. ( $campaign ? "\nCampaign: " . $campaign : '' );
 		$other   = $answers;
 		unset( $other['FIRST_NAME'], $other['LAST_NAME'], $other['FULL_NAME'], $other['EMAIL'], $other['WORK_EMAIL'], $other['PHONE_NUMBER'], $other['WORK_PHONE'] );
 		if ( $other ) {
@@ -316,6 +346,9 @@ final class AWD_Lead_Signal_GAds {
 		$s            = self::settings();
 		$s['form_id'] = isset( $_POST['awd_gads_form_id'] ) ? absint( $_POST['awd_gads_form_id'] ) : 0;
 		$s['test_to'] = isset( $_POST['awd_gads_test_to'] ) ? sanitize_email( wp_unslash( $_POST['awd_gads_test_to'] ) ) : '';
+		if ( isset( $_POST['awd_gads_campaigns'] ) ) {
+			$s['campaigns'] = sanitize_textarea_field( wp_unslash( $_POST['awd_gads_campaigns'] ) );
+		}
 		if ( '' === $s['key'] || ! empty( $_POST['awd_gads_new_key'] ) ) {
 			$s['key'] = wp_generate_password( 32, false, false );
 		}
