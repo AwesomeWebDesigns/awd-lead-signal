@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,14 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.4 =
+* First attribution wins: an order's channel is now where the buyer first came from (our first visit, HubSpot's original source, or a Google Ads click before WooCommerce's last visit). A later, different source shows under it as "Second attribution" in the orders list and the order box.
+* One column: Lead Signal's result now fills WooCommerce's own Origin column in the orders list, instead of a separate Channel column.
+* Subscription renewals take the channel of the subscription's first order, since a renewal is charged on a schedule, not caused by a visit.
+* Fixed: on stores that keep orders in the classic posts tables, the background sorting of older orders re-read the same orders in an endless loop. It now walks down by order ID and always ends; the hourly check is its own job.
+* HubSpot answers saved by 1.4.3 are asked again once, to get both the original and the latest source. Smaller HubSpot batches, so each run stays well inside PHP time limits.
+* A HubSpot Service Key (Development > Keys) works as well as a private app token.
 
 = 1.4.3 =
 * HubSpot source for older orders: with a HubSpot private app token (crm.objects.contacts.read), saved on the Lead Signal page or set as AWD_LEAD_SIGNAL_HUBSPOT_TOKEN, orders placed before Lead Signal ran use the buyer's source in HubSpot (by billing email) instead of WooCommerce's guess, so a Paid search contact in HubSpot shows as Paid search: Google. The latest source is used when HubSpot saw it before the order, otherwise the original source. Orders Lead Signal tracked itself, and manual orders, keep their own channel. Each order is looked up once, in the background.
