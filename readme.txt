@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.9
+Stable tag: 1.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,6 +34,18 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.5.3 =
+* Google Ads lead form: campaign names (ID = name list on the Lead Signal page), shown in the entry, the note and a {gads_campaign} merge tag for notification subjects.
+
+= 1.5.2 =
+* Google Ads lead form: question codes such as WHICH_PROGRAM_ARE_YOU_INTERESTED_IN show as readable labels.
+
+= 1.5.1 =
+* Google Ads lead form: multiple-choice answers (for example Kids, Teens, Adults) now fill matching checkbox, radio and select fields, so conditional notifications and ActiveCampaign feeds work.
+
+= 1.5.0 =
+* Google Ads lead form webhook: leads from the external Google Ads lead form are saved as entries in a chosen Gravity Form, so its notifications and ActiveCampaign (and other) feeds run as for a website lead. Entries are marked "Google Ads lead form (external)" with the campaign and lead IDs. Test leads go only to a test recipient and never reach the feeds. Settings on the Lead Signal page.
 
 = 1.4.9 =
 * The plugin description lists what Lead Signal does now.

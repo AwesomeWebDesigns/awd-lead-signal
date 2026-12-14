@@ -16,11 +16,18 @@ class AWD_Lead_Signal_Admin {
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_save_gads' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( AWD_LEAD_SIGNAL_FILE ), array( __CLASS__, 'action_link' ) );
 	}
 
 	public static function menu() {
 		add_submenu_page( AWD_DIGITAL_MENU, 'Lead Signal', 'Lead Signal', 'manage_options', self::SLUG, array( __CLASS__, 'render' ) );
+	}
+
+	public static function maybe_save_gads() {
+		if ( isset( $_POST['awd_gads_nonce'] ) && class_exists( 'AWD_Lead_Signal_GAds' ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			AWD_Lead_Signal_GAds::save_settings();
+		}
 	}
 
 	public static function action_link( $links ) {
@@ -205,6 +212,60 @@ class AWD_Lead_Signal_Admin {
 				</table>
 			<?php else : ?>
 				<p>No other lead, call or form tracking plugin is active. Tracking added through Google Tag Manager or pasted scripts is not detected here.</p>
+			<?php endif; ?>
+
+			<?php if ( $gf_active && class_exists( 'AWD_Lead_Signal_GAds' ) ) : ?>
+				<?php $g = AWD_Lead_Signal_GAds::settings(); ?>
+				<h2 id="google-ads-lead-form">Google Ads lead form</h2>
+				<p>Leads from a Google Ads lead form are saved as entries in the form below. Its notifications and add-on feeds (ActiveCampaign and others) run as for a website lead, and each entry is marked &ldquo;<?php echo esc_html( AWD_Lead_Signal_GAds::SOURCE ); ?>&rdquo;.</p>
+				<?php settings_errors( 'awd_gads' ); ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=' . self::SLUG . '#google-ads-lead-form' ) ); ?>">
+					<?php wp_nonce_field( 'awd_gads_save', 'awd_gads_nonce' ); ?>
+					<table class="form-table" role="presentation" style="max-width:900px">
+						<tr>
+							<th scope="row"><label for="awd_gads_form_id">Save leads in</label></th>
+							<td>
+								<select name="awd_gads_form_id" id="awd_gads_form_id">
+									<option value="0">Off (no form)</option>
+									<?php foreach ( $forms as $form ) : ?>
+										<option value="<?php echo (int) $form['id']; ?>" <?php selected( (int) $g['form_id'], (int) $form['id'] ); ?>><?php echo (int) $form['id'] . ': ' . esc_html( $form['title'] ); ?></option>
+									<?php endforeach; ?>
+								</select>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="awd_gads_test_to">Test recipient</label></th>
+							<td>
+								<input type="email" class="regular-text" name="awd_gads_test_to" id="awd_gads_test_to" value="<?php echo esc_attr( $g['test_to'] ); ?>">
+								<p class="description">Test leads (&ldquo;Send test data&rdquo; in Google Ads) send every notification only to this address, with [TEST] in the subject, and never reach ActiveCampaign. Leave empty to send nothing for tests.</p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="awd_gads_campaigns">Campaign names</label></th>
+							<td>
+								<textarea class="large-text code" rows="3" name="awd_gads_campaigns" id="awd_gads_campaigns" placeholder="11774234815 = In-Person Spanish Classes (Local)"><?php echo esc_textarea( $g['campaigns'] ); ?></textarea>
+								<p class="description">One per line: campaign ID = name. Google only sends the campaign ID. Use <code>{gads_campaign}</code> in notification subjects or messages to show the name.</p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row">Webhook URL</th>
+							<td><code><?php echo esc_html( AWD_Lead_Signal_GAds::url() ); ?></code></td>
+						</tr>
+						<tr>
+							<th scope="row">Key</th>
+							<td>
+								<?php if ( $g['key'] ) : ?>
+									<code><?php echo esc_html( $g['key'] ); ?></code>
+									<label style="margin-left:12px"><input type="checkbox" name="awd_gads_new_key" value="1"> Create a new key</label>
+								<?php else : ?>
+									A key is created when you save.
+								<?php endif; ?>
+							</td>
+						</tr>
+					</table>
+					<p>In Google Ads: open the lead form asset, then Lead delivery &gt; Webhook integration. Paste the webhook URL and the key, then use &ldquo;Send test data&rdquo;.</p>
+					<?php submit_button( 'Save Google Ads lead form settings' ); ?>
+				</form>
 			<?php endif; ?>
 
 			<h2>Google Tag Manager setup</h2>
