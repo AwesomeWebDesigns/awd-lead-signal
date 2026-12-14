@@ -9,6 +9,7 @@ Built by [AWD Digital](https://awddigital.ca/).
 - **Pushes a `lead_valid` dataLayer event** after a Gravity Forms entry is saved and is not spam, with `form_id`, `form_title`, `entry_id` and SHA-256 hashed email and phone for Google Ads Enhanced Conversions.
 - **Works with every confirmation type.** Text confirmations print the event inline. Page and redirect confirmations get a one-time `?awd_lead=` token, so the event fires once on the thank-you page and never on a refresh, a bookmark or a bot that loads the URL directly.
 - **Captures click IDs** (GCLID, GBRAID, WBRAID) from the landing page and saves them on the entry, for offline conversion imports.
+- **Sends click IDs to CRMs.** A hidden field with dynamic population parameter `gclid` (or `gbraid`, `wbraid`) is filled from the saved click ID on submission, even when the visitor landed on another page first, so a CRM feed can map it. Merge tags `{awd_gclid}`, `{awd_gbraid}` and `{awd_wbraid}` work in notifications and feeds that accept merge tags.
 - **Flags common junk as spam**: links in name fields, invalid North American phone numbers, and email domains you block per site. Can be turned off per site.
 
 ## Admin page
