@@ -876,21 +876,27 @@ final class AWD_Lead_Signal_Orders {
 
 	public static function register_column() {
 		$screen = self::order_screen();
+		// Our result takes the place of WooCommerce's Origin column (same name), rather than a second column.
 		$add    = function ( $columns ) {
 			$out = array();
 			foreach ( $columns as $key => $label ) {
+				if ( 'origin' === $key ) {
+					$out['awd_channel'] = 'Origin';
+					continue;
+				}
 				$out[ $key ] = $label;
-				if ( 'order_total' === $key ) {
-					$out['awd_channel'] = 'Channel';
+				if ( 'order_total' === $key && ! isset( $columns['origin'] ) ) {
+					$out['awd_channel'] = 'Origin';
 				}
 			}
 			if ( ! isset( $out['awd_channel'] ) ) {
-				$out['awd_channel'] = 'Channel';
+				$out['awd_channel'] = 'Origin';
 			}
 			return $out;
 		};
-		add_filter( "manage_{$screen}_columns", $add );
-		add_filter( "manage_edit-{$screen}_columns", $add );
+		// After WooCommerce adds its Origin column (priority 10).
+		add_filter( "manage_{$screen}_columns", $add, 20 );
+		add_filter( "manage_edit-{$screen}_columns", $add, 20 );
 		$show = function ( $column, $order_or_id ) {
 			if ( 'awd_channel' !== $column ) {
 				return;

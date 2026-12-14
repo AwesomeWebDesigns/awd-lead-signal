@@ -33,6 +33,7 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 
 = 1.4.4 =
 * First attribution wins: an order's channel is now where the buyer first came from (our first visit, HubSpot's original source, or a Google Ads click before WooCommerce's last visit). A later, different source shows under it as "Second attribution" in the orders list and the order box.
+* One column: Lead Signal's result now fills WooCommerce's own Origin column in the orders list, instead of a separate Channel column.
 * Subscription renewals take the channel of the subscription's first order, since a renewal is charged on a schedule, not caused by a visit.
 * Fixed: on stores that keep orders in the classic posts tables, the background sorting of older orders re-read the same orders in an endless loop. It now walks down by order ID and always ends; the hourly check is its own job.
 * HubSpot answers saved by 1.4.3 are asked again once, to get both the original and the latest source. Smaller HubSpot batches, so each run stays well inside PHP time limits.
