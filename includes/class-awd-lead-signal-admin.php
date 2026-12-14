@@ -106,7 +106,7 @@ class AWD_Lead_Signal_Admin {
 		}
 		?>
 		<h2 id="awd-orders">WooCommerce orders by channel</h2>
-		<p>Paid orders (processing and completed) placed in the month, by where the shopper came from. Revenue is the order total less refunds, taxes and shipping included. Orders placed before this version, or without the Lead Signal cookie, use WooCommerce's own origin data.</p>
+		<p>Paid orders (processing and completed) placed in the month, by where the shopper came from. Revenue is the order total less refunds, taxes and shipping included. Orders placed before Lead Signal ran, or without its cookie, use the buyer's source in HubSpot when a token is saved below, and WooCommerce's own origin data otherwise.</p>
 		<form method="get" style="margin:0 0 10px">
 			<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>">
 			<label for="awd_month">Month</label>
@@ -186,6 +186,7 @@ class AWD_Lead_Signal_Admin {
 					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (set AWD_LEAD_SIGNAL_ADS_KEY)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php if ( $shop ) : ?>
+						<tr><td>HubSpot source for older orders</td><td><?php echo AWD_Lead_Signal_HubSpot::enabled() ? $yes : 'Off (add a token below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; set AWD_LEAD_SIGNAL_ORDER_SALES to true once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php endif; ?>
 					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
@@ -228,6 +229,7 @@ class AWD_Lead_Signal_Admin {
 			<?php
 			if ( $shop ) {
 				self::render_orders();
+				AWD_Lead_Signal_HubSpot::render();
 			}
 			?>
 

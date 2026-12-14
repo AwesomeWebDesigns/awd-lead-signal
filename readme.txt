@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,11 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.3 =
+* HubSpot source for older orders: with a HubSpot private app token (crm.objects.contacts.read), saved on the Lead Signal page or set as AWD_LEAD_SIGNAL_HUBSPOT_TOKEN, orders placed before Lead Signal ran use the buyer's source in HubSpot (by billing email) instead of WooCommerce's guess, so a Paid search contact in HubSpot shows as Paid search: Google. The latest source is used when HubSpot saw it before the order, otherwise the original source. Orders Lead Signal tracked itself, and manual orders, keep their own channel. Each order is looked up once, in the background.
+* Medium filter in WooCommerce > Orders: a dropdown next to the other filters shows only the orders of one medium (Paid search, Organic search, Email...). The medium is saved on each order without saving the order itself, so no order hooks run and CRMs do not sync again; older orders are sorted in the background after the update.
+* Every source starts with a capital letter, and unknown names keep their own spelling ("Houzz.com", "Newsletter_dec"). AutomateWoo, MailPoet, SendGrid and WooCommerce get their proper names.
 
 = 1.4.2 =
 * Channels are named "Medium: Source", for example "Paid search: Google", "Organic social: Instagram", "AI: ChatGPT", "Referral: houzz.com" or "Email: Mailchimp". Direct, Manual order and Unknown have no source. The Channel column, the Order source box, the monthly report (grouped by medium, with each source under it) and the orders endpoint (new medium and source fields) all use it.
