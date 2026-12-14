@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.7
+Stable tag: 1.4.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,10 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.8 =
+* Direct orders name the page by its title ("Landed on Adults Lower Beginner A1.1") instead of its path, and the order box shows the title with the path.
+* Direct orders whose visit started on the checkout or cart read "Came back to checkout" or "Came back to cart": the buyer returned after a timed-out visit, a bookmark or a payment link.
 
 = 1.4.7 =
 * Direct orders show the page the buyer first landed on ("Landed on /my-account/") in the Origin column and the order box, and the Sales by channel tab splits Direct by landing page. The page comes from Lead Signal's first visit, WooCommerce's session entry, or the first page HubSpot saw; HubSpot is asked again only for Direct orders with no other landing page.

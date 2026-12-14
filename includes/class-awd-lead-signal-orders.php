@@ -232,7 +232,80 @@ final class AWD_Lead_Signal_Orders {
 		if ( '' !== (string) ( $d['source'] ?? '' ) ) {
 			return (string) $d['source'];
 		}
-		return '' !== (string) ( $d['landing'] ?? '' ) ? 'Landed on ' . $d['landing'] : '';
+		return self::landing_label( (string) ( $d['landing'] ?? '' ) );
+	}
+
+	/**
+	 * How a landing page reads in the Origin column and the reports.
+	 * A visit that starts on the cart or checkout is a buyer coming back
+	 * (a timed-out visit, a bookmark or a payment link), not a first visit.
+	 *
+	 * @param string $landing Clean landing path.
+	 * @return string
+	 */
+	public static function landing_label( $landing ) {
+		$landing = (string) $landing;
+		if ( '' === $landing ) {
+			return '';
+		}
+		if ( preg_match( '#^/(checkout|finalizar-compra)(/|$)#', $landing ) ) {
+			return 'Came back to checkout';
+		}
+		if ( preg_match( '#^/(cart|carrito)(/|$)#', $landing ) ) {
+			return 'Came back to cart';
+		}
+		return 'Landed on ' . self::page_title( $landing );
+	}
+
+	/**
+	 * The title of the page at a landing path, or the path itself when no page matches.
+	 *
+	 * @param string $path Clean landing path.
+	 * @return string
+	 */
+	public static function page_with_title( $path ) {
+		$path = (string) $path;
+		if ( '' === $path ) {
+			return '';
+		}
+		$title = self::page_title( self::clean_path( $path ) );
+		return $title === self::clean_path( $path ) ? $path : $title . ' (' . $path . ')';
+	}
+
+	/**
+	 * The title of the page at a landing path, or the path itself when no page matches.
+	 *
+	 * @param string $path Clean landing path.
+	 * @return string
+	 */
+	public static function page_title( $path ) {
+		static $titles = array();
+		$path = (string) $path;
+		if ( isset( $titles[ $path ] ) ) {
+			return $titles[ $path ];
+		}
+		$title = '';
+		if ( '/' === $path ) {
+			$front = (int) get_option( 'page_on_front' );
+			$title = $front ? get_the_title( $front ) : 'Home page';
+			if ( '' === trim( (string) $title ) ) {
+				$title = 'Home page';
+			}
+		} elseif ( function_exists( 'url_to_postid' ) ) {
+			$id = (int) url_to_postid( home_url( $path ) );
+			if ( $id ) {
+				$title = get_the_title( $id );
+			}
+		}
+		$title = trim( html_entity_decode( wp_strip_all_tags( (string) $title ), ENT_QUOTES, 'UTF-8' ) );
+		if ( '' === $title ) {
+			$title = $path;
+		}
+		if ( count( $titles ) > 500 ) {
+			$titles = array();
+		}
+		$titles[ $path ] = $title;
+		return $title;
 	}
 
 	/**
@@ -1012,7 +1085,7 @@ final class AWD_Lead_Signal_Orders {
 			'Campaign'     => $touch['campaign'] ?? '',
 			'Keyword'      => $touch['term'] ?? '',
 			'Referrer'     => $touch['ref'] ?? '',
-			'Landing page' => '' !== (string) ( $touch['lp'] ?? '' ) ? $touch['lp'] : self::landing_page( $order ),
+			'Landing page' => self::page_with_title( '' !== (string) ( $touch['lp'] ?? '' ) ? (string) $touch['lp'] : self::landing_page( $order ) ),
 			'Click ID'     => $touch['click'] ?? '',
 			'Visit'        => ! empty( $touch['ts'] ) ? wp_date( 'Y-m-d H:i', (int) $touch['ts'] ) : '',
 		);
@@ -1073,7 +1146,7 @@ final class AWD_Lead_Signal_Orders {
 				}
 				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
 				if ( '' !== $d['landing'] ) {
-					echo '<br><small style="color:#646970">' . esc_html( 'Landed on ' . $d['landing'] ) . '</small>';
+					echo '<br><small style="color:#646970">' . esc_html( self::landing_label( $d['landing'] ) ) . '</small>';
 				}
 				if ( '' !== $d['second'] ) {
 					echo '<br><small style="color:#646970">' . esc_html( 'Second attribution: ' . $d['second'] ) . '</small>';
