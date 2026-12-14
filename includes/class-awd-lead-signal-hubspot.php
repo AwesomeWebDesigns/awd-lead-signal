@@ -57,20 +57,33 @@ class AWD_Lead_Signal_HubSpot {
 	/**
 	 * Channel and source from a HubSpot contact's properties. Pure function, easy to test.
 	 *
-	 * The latest source is used when HubSpot saw it at or before the order;
-	 * otherwise the original source, which is the visit that first brought the buyer.
+	 * The original source (the visit that first brought the buyer) comes first.
+	 * The latest source, when HubSpot saw it at or before the order and it differs,
+	 * is kept as the second attribution.
 	 *
 	 * @param array $p        Contact properties.
 	 * @param int   $order_ts Order time (Unix).
-	 * @return array|null array( 'c' => channel, 's' => source ), or null when HubSpot has no web source.
+	 * @return array|null array( 'c' => channel, 's' => source, and 'c2', 's2' for the second ), or null when HubSpot has no web source.
 	 */
 	public static function result( array $p, $order_ts ) {
-		$prefix = 'hs_analytics_source';
-		$latest = strtoupper( (string) ( $p['hs_latest_source'] ?? '' ) );
-		$when   = self::timestamp( $p['hs_latest_source_timestamp'] ?? '' );
-		if ( isset( self::CHANNELS[ $latest ] ) && $when && $when <= (int) $order_ts + 300 ) {
-			$prefix = 'hs_latest_source';
+		$first = self::pick( $p, 'hs_analytics_source' );
+		$later = null;
+		$when  = self::timestamp( $p['hs_latest_source_timestamp'] ?? '' );
+		if ( $when && $when <= (int) $order_ts + 300 ) {
+			$later = self::pick( $p, 'hs_latest_source' );
 		}
+		if ( ! $first ) {
+			return $later;
+		}
+		if ( $later && $later['c'] !== $first['c'] ) {
+			$first['c2'] = $later['c'];
+			$first['s2'] = $later['s'];
+		}
+		return $first;
+	}
+
+	/** One HubSpot source (original or latest) as our channel and source name, or null. */
+	private static function pick( array $p, $prefix ) {
 		$value = strtoupper( (string) ( $p[ $prefix ] ?? '' ) );
 		if ( ! isset( self::CHANNELS[ $value ] ) ) {
 			return null;
@@ -236,7 +249,7 @@ class AWD_Lead_Signal_HubSpot {
 						<label style="margin-left:12px"><input type="checkbox" name="awd_hubspot_remove" value="1"> Remove token</label>
 					<?php endif; ?>
 				</p>
-				<p class="description">In HubSpot: Settings &gt; Integrations &gt; Private Apps &gt; Create a private app, give it the scope crm.objects.contacts.read, then copy its access token here. Lead Signal only reads contacts.</p>
+				<p class="description">In HubSpot: Settings &gt; Integrations &gt; Private Apps &gt; Create a private app, give it the scope crm.objects.contacts.read, then copy its access token here. A Service Key (Development &gt; Keys &gt; Service Keys) with the same scope works too. Lead Signal only reads contacts.</p>
 			</form>
 		<?php endif; ?>
 		<?php

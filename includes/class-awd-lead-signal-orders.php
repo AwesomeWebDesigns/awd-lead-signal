@@ -53,6 +53,7 @@ final class AWD_Lead_Signal_Orders {
 	const META_MEDIUM   = '_awd_medium';
 	const META_MEDIUM_V = '_awd_medium_v';
 	const MEDIUM_HOOK   = 'awd_lead_signal_medium_backfill';
+	const MEDIUM_HOURLY = 'awd_lead_signal_medium_hourly';
 	const MEDIUM_OPTION = 'awd_lead_signal_medium_version';
 	const MEDIUM_PARAM  = 'awd_medium';
 	const META_HUBSPOT  = '_awd_hubspot';
@@ -212,13 +213,15 @@ final class AWD_Lead_Signal_Orders {
 		return self::label( $channel ) . ( '' !== $source ? ': ' . $source : '' );
 	}
 
-	/** Channel key and full name of an order. */
+	/** Channel key and full name of an order's first attribution, and the name of a later different one ('second', or ''). */
 	public static function describe( WC_Order $order ) {
-		$channel = self::channel_for( $order );
+		$a       = self::attribution( $order );
+		$channel = $a['first']['c'];
 		return array(
 			'channel' => $channel,
 			'medium'  => self::label( $channel ),
-			'source'  => self::source_for( $channel, self::touch_for( $order ) ),
+			'source'  => self::source_for( $channel, $a['first']['t'] ),
+			'second'  => $a['second'] ? self::name( $a['second']['c'], $a['second']['t'] ) : '',
 		);
 	}
 
@@ -232,6 +235,7 @@ final class AWD_Lead_Signal_Orders {
 		add_action( 'woocommerce_checkout_order_created', array( __CLASS__, 'store_medium' ), 30 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( __CLASS__, 'store_medium' ), 30 );
 		add_action( self::MEDIUM_HOOK, array( __CLASS__, 'backfill_mediums' ) );
+		add_action( self::MEDIUM_HOURLY, array( __CLASS__, 'backfill_hourly' ) );
 		add_action( 'admin_init', array( __CLASS__, 'schedule_backfill' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 
@@ -368,30 +372,165 @@ final class AWD_Lead_Signal_Orders {
 	 * Channel rules
 	 * ------------------------------------------------------------------ */
 
-	/** The order's channel: saved at checkout, or worked out from WooCommerce's attribution data. */
-	public static function channel_for( WC_Order $order ) {
-		$has_click = self::has_ads_click( $order );
-		$saved     = (string) $order->get_meta( self::META_CHANNEL );
+	/**
+	 * Where the order came from: the first attribution, and a later different one.
+	 *
+	 * The first known visit always wins. Its sources, in order: a subscription
+	 * renewal follows its first order; a manual order is manual; our own
+	 * first and last visit saved at checkout; the buyer's original and latest
+	 * source in HubSpot; WooCommerce's own origin data. A Google Ads click ID
+	 * (90-day cookie or another plugin) counts as a visit before the last one.
+	 *
+	 * @param WC_Order $order Order.
+	 * @param int      $depth Guard for renewals.
+	 * @return array array( 'first' => array( 'c', 't' ), 'second' => array( 'c', 't' )|null, 'via' => string, 'parent' => WC_Order|null )
+	 */
+	public static function attribution( WC_Order $order, $depth = 0 ) {
+		$type  = (string) $order->get_meta( self::WC_PREFIX . 'source_type' );
+		$saved = (string) $order->get_meta( self::META_CHANNEL );
+		$via   = 'none';
+		$steps = array();
 		if ( '' !== $saved && isset( self::channels()[ $saved ] ) ) {
-			return self::prefer_ads( $saved, $has_click );
+			$via   = 'saved';
+			$first = json_decode( (string) $order->get_meta( self::META_FIRST ), true );
+			$last  = json_decode( (string) $order->get_meta( self::META_TOUCH ), true );
+			if ( is_array( $first ) && $first ) {
+				$steps[] = array( 'c' => self::classify( $first ), 't' => $first );
+			}
+			if ( is_array( $last ) && $last ) {
+				$steps[] = array( 'c' => self::classify( $last ), 't' => $last );
+			}
+			if ( ! $steps ) {
+				$steps[] = array( 'c' => $saved, 't' => array() );
+			}
+		} elseif ( 'admin' === $type || 'admin' === $order->get_created_via() ) {
+			return array( 'first' => array( 'c' => 'manual', 't' => array() ), 'second' => null, 'via' => 'manual', 'parent' => null );
+		} else {
+			$parent = $depth < 2 ? self::renewal_parent( $order ) : null;
+			if ( $parent ) {
+				// A renewal is charged on a schedule, not caused by a visit.
+				$a           = self::attribution( $parent, $depth + 1 );
+				$a['via']    = 'renewal';
+				$a['parent'] = $parent;
+				return $a;
+			}
+			$wc = self::touch_from_woocommerce( $order );
+			$hs = self::hubspot_result( $order );
+			if ( $hs ) {
+				$via     = 'hubspot';
+				$steps[] = array( 'c' => $hs['c'], 't' => self::hubspot_touch( $hs['c'], (string) ( $hs['s'] ?? '' ), $wc ) );
+				if ( ! empty( $hs['c2'] ) && isset( self::channels()[ $hs['c2'] ] ) ) {
+					$steps[] = array( 'c' => $hs['c2'], 't' => self::hubspot_touch( $hs['c2'], (string) ( $hs['s2'] ?? '' ), $wc ) );
+				}
+			} elseif ( $wc ) {
+				$via     = 'woocommerce';
+				$steps[] = array( 'c' => self::classify( $wc ), 't' => $wc );
+			} elseif ( 'typein' === $type ) {
+				$via     = 'woocommerce';
+				$steps[] = array( 'c' => 'direct', 't' => array() );
+			}
 		}
-		$type = (string) $order->get_meta( self::WC_PREFIX . 'source_type' );
-		if ( 'admin' === $type || 'admin' === $order->get_created_via() ) {
-			return 'manual';
+		$steps = self::with_click( $steps, self::has_ads_click( $order ) );
+		if ( ! $steps ) {
+			return array( 'first' => array( 'c' => 'unknown', 't' => array() ), 'second' => null, 'via' => $via, 'parent' => null );
 		}
-		// Older orders: HubSpot's source for the buyer beats WooCommerce's guess.
-		$hs = self::hubspot_result( $order );
-		if ( $hs ) {
-			return self::prefer_ads( $hs['c'], $has_click );
+		$first  = $steps[0];
+		$second = null;
+		for ( $i = count( $steps ) - 1; $i > 0; $i-- ) {
+			if ( $steps[ $i ]['c'] !== $first['c'] ) {
+				$second = $steps[ $i ];
+				break;
+			}
 		}
-		$touch = self::touch_from_woocommerce( $order );
-		if ( $touch ) {
-			return self::prefer_ads( self::classify( $touch ), $has_click );
+		return array( 'first' => $first, 'second' => $second, 'via' => $via, 'parent' => null );
+	}
+
+	/**
+	 * Put a Google Ads click among the visits. The click cookie lasts 90 days,
+	 * so the ad visit came before the last visit; an unpaid last visit does not
+	 * hide it. Pure function, easy to test.
+	 *
+	 * @param array $steps Visits, oldest first, each array( 'c', 't' ).
+	 * @param bool  $click A Google Ads click ID is on the order.
+	 * @return array
+	 */
+	public static function with_click( array $steps, $click ) {
+		if ( ! $click ) {
+			return $steps;
 		}
-		if ( 'typein' === $type ) {
-			return self::prefer_ads( 'direct', $has_click );
+		foreach ( $steps as $step ) {
+			if ( in_array( $step['c'], array( 'google_ads', 'microsoft_ads' ), true ) ) {
+				return $steps;
+			}
 		}
-		return $has_click ? 'google_ads' : 'unknown';
+		$ad = array( 'c' => 'google_ads', 't' => array() );
+		if ( ! $steps ) {
+			return array( $ad );
+		}
+		$last = count( $steps ) - 1;
+		if ( ! in_array( $steps[ $last ]['c'], self::ADS_OVERRIDES, true ) ) {
+			return $steps;
+		}
+		array_splice( $steps, $last, 0, array( $ad ) );
+		return $steps;
+	}
+
+	/** Touch for a HubSpot source: its name, or WooCommerce's details when both agree on the channel. */
+	private static function hubspot_touch( $channel, $source, array $wc ) {
+		if ( '' !== $source ) {
+			return array( 'source' => $source );
+		}
+		return ( $wc && self::classify( $wc ) === $channel ) ? $wc : array();
+	}
+
+	/** The order's channel: its first attribution. */
+	public static function channel_for( WC_Order $order ) {
+		return self::attribution( $order )['first']['c'];
+	}
+
+	/** The touch behind the order's first attribution. */
+	public static function touch_for( WC_Order $order ) {
+		return self::attribution( $order )['first']['t'];
+	}
+
+	/** A later attribution that differs from the first, as array( 'c', 't' ), or null. */
+	public static function second_for( WC_Order $order ) {
+		return self::attribution( $order )['second'];
+	}
+
+	/**
+	 * The first order of the subscription a renewal order belongs to, or null.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return WC_Order|null
+	 */
+	public static function renewal_parent( WC_Order $order ) {
+		$sub_ids = array();
+		if ( function_exists( 'wcs_order_contains_renewal' ) && function_exists( 'wcs_get_subscriptions_for_renewal_order' ) ) {
+			if ( ! wcs_order_contains_renewal( $order ) ) {
+				return null;
+			}
+			foreach ( (array) wcs_get_subscriptions_for_renewal_order( $order ) as $sub ) {
+				if ( is_object( $sub ) && method_exists( $sub, 'get_parent_id' ) ) {
+					$parent = wc_get_order( $sub->get_parent_id() );
+					if ( $parent instanceof WC_Order && $parent->get_id() !== $order->get_id() ) {
+						return $parent;
+					}
+				}
+			}
+			return null;
+		}
+		foreach ( (array) $order->get_meta( '_subscription_renewal', false ) as $m ) {
+			$sub_ids[] = (int) ( is_object( $m ) && isset( $m->value ) ? $m->value : $m );
+		}
+		foreach ( array_filter( $sub_ids ) as $sub_id ) {
+			$sub    = wc_get_order( $sub_id );
+			$parent = $sub ? wc_get_order( $sub->get_parent_id() ) : null;
+			if ( $parent instanceof WC_Order && $parent->get_id() !== $order->get_id() ) {
+				return $parent;
+			}
+		}
+		return null;
 	}
 
 	/** HubSpot's channel and source saved on an older order, or null. */
@@ -450,19 +589,6 @@ final class AWD_Lead_Signal_Orders {
 	 */
 	public static function prefer_ads( $channel, $has_click ) {
 		return ( $has_click && in_array( $channel, self::ADS_OVERRIDES, true ) ) ? 'google_ads' : $channel;
-	}
-
-	/** The last touch saved on the order, or one built from WooCommerce's attribution data. */
-	public static function touch_for( WC_Order $order ) {
-		$saved = json_decode( (string) $order->get_meta( self::META_TOUCH ), true );
-		if ( is_array( $saved ) ) {
-			return $saved;
-		}
-		$hs = '' === (string) $order->get_meta( self::META_CHANNEL ) ? self::hubspot_result( $order ) : null;
-		if ( $hs ) {
-			return '' !== (string) ( $hs['s'] ?? '' ) ? array( 'source' => (string) $hs['s'] ) : array();
-		}
-		return self::touch_from_woocommerce( $order );
 	}
 
 	/** WooCommerce (8.5+) stores its own origin on each order; read it in the same shape as our touch. */
@@ -713,11 +839,10 @@ final class AWD_Lead_Signal_Orders {
 		if ( ! $order ) {
 			return;
 		}
-		$channel = self::channel_for( $order );
-		$touch   = self::touch_for( $order );
-		$first   = json_decode( (string) $order->get_meta( self::META_FIRST ), true );
+		$a       = self::attribution( $order );
+		$channel = $a['first']['c'];
+		$touch   = $a['first']['t'];
 		$gclid   = self::has_ads_click( $order ) || in_array( $touch['click'] ?? '', array( 'gclid', 'gbraid', 'wbraid' ), true );
-		$from_wc = '' === (string) $order->get_meta( self::META_CHANNEL );
 		$rows    = array(
 			'Source'       => $touch['source'] ?? '',
 			'Medium'       => $touch['medium'] ?? '',
@@ -735,14 +860,16 @@ final class AWD_Lead_Signal_Orders {
 				echo '<tr><td style="color:#646970;padding:1px 6px 1px 0;vertical-align:top">' . esc_html( $label ) . '</td><td style="word-break:break-all">' . esc_html( (string) $value ) . '</td></tr>';
 			}
 		}
-		if ( is_array( $first ) && $first ) {
-			echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">First visit</td><td>' . esc_html( self::name( self::classify( $first ), $first ) ) . '</td></tr>';
+		if ( $a['second'] ) {
+			echo '<tr><td style="color:#646970;padding:1px 6px 1px 0;vertical-align:top">Second attribution</td><td>' . esc_html( self::name( $a['second']['c'], $a['second']['t'] ) ) . '</td></tr>';
 		}
 		echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">Google Ads click</td><td>' . ( $gclid ? 'Yes' : 'No' ) . '</td></tr>';
 		echo '</table>';
-		if ( $from_wc && 'manual' !== $channel && self::hubspot_result( $order ) ) {
-			echo '<p class="description">Worked out from the buyer\'s source in HubSpot.</p>';
-		} elseif ( $from_wc && 'unknown' !== $channel ) {
+		if ( 'renewal' === $a['via'] && $a['parent'] ) {
+			echo '<p class="description">' . esc_html( sprintf( 'Subscription renewal: source taken from the first order, #%s.', $a['parent']->get_order_number() ) ) . '</p>';
+		} elseif ( 'hubspot' === $a['via'] ) {
+			echo '<p class="description">Worked out from the buyer\'s original source in HubSpot.</p>';
+		} elseif ( 'woocommerce' === $a['via'] && 'unknown' !== $channel ) {
 			echo '<p class="description">Worked out from WooCommerce\'s own origin data.</p>';
 		}
 	}
@@ -775,6 +902,9 @@ final class AWD_Lead_Signal_Orders {
 					self::store_medium( $order, $d['channel'], false );
 				}
 				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
+				if ( '' !== $d['second'] ) {
+					echo '<br><small style="color:#646970">' . esc_html( 'Second attribution: ' . $d['second'] ) . '</small>';
+				}
 			}
 		};
 		add_action( "manage_{$screen}_custom_column", $show, 10, 2 );
@@ -815,7 +945,11 @@ final class AWD_Lead_Signal_Orders {
 
 	/** Write meta rows straight to the table, without saving the order. */
 	private static function write_meta( WC_Order $order, array $values ) {
-		$id = $order->get_id();
+		self::write_meta_id( $order->get_id(), $values );
+	}
+
+	private static function write_meta_id( $id, array $values ) {
+		$id = (int) $id;
 		if ( self::hpos() ) {
 			global $wpdb;
 			$table = $wpdb->prefix . 'wc_orders_meta';
@@ -847,51 +981,98 @@ final class AWD_Lead_Signal_Orders {
 		if ( ! function_exists( 'as_enqueue_async_action' ) || ! function_exists( 'as_has_scheduled_action' ) ) {
 			return;
 		}
-		if ( get_option( self::MEDIUM_OPTION ) !== self::medium_stamp() && ! as_has_scheduled_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' ) ) {
+		// 1.4.3 kept its hourly run on the main hook; it now has its own.
+		if ( function_exists( 'as_unschedule_all_actions' ) && as_has_scheduled_action( self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' ) ) {
+			as_unschedule_all_actions( self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' );
+		}
+		if ( get_option( self::MEDIUM_OPTION ) !== self::medium_stamp() && ! as_has_scheduled_action( self::MEDIUM_HOOK, null, 'awd-lead-signal' ) ) {
 			as_enqueue_async_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' );
 		}
-		if ( function_exists( 'as_schedule_recurring_action' ) && ! as_has_scheduled_action( self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' ) ) {
-			as_schedule_recurring_action( time() + HOUR_IN_SECONDS, HOUR_IN_SECONDS, self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' );
+		if ( function_exists( 'as_schedule_recurring_action' ) && ! as_has_scheduled_action( self::MEDIUM_HOURLY, null, 'awd-lead-signal' ) ) {
+			as_schedule_recurring_action( time() + HOUR_IN_SECONDS, HOUR_IN_SECONDS, self::MEDIUM_HOURLY, array(), 'awd-lead-signal' );
 		}
 	}
 
-	/** One batch of orders whose Medium is missing or from another version; queues the next batch. */
-	public static function backfill_mediums( $recurring = 0 ) {
+	/**
+	 * IDs of orders whose Medium is missing or from another version, newest first.
+	 * Plain SQL: wc_get_orders() ignores meta queries on the classic posts storage.
+	 *
+	 * @param string $stamp  Current version mark.
+	 * @param int    $before Only orders with a lower ID (0: from the newest).
+	 * @param int    $limit  Batch size.
+	 * @return int[]
+	 */
+	public static function unsorted_ids( $stamp, $before, $limit ) {
+		global $wpdb;
+		$before = (int) $before;
+		if ( self::hpos() ) {
+			$orders = $wpdb->prefix . 'wc_orders';
+			$meta   = $wpdb->prefix . 'wc_orders_meta';
+			$sql    = "SELECT o.id FROM {$orders} o LEFT JOIN {$meta} m ON m.order_id = o.id AND m.meta_key = %s
+				WHERE o.type = 'shop_order' AND o.status NOT IN ('trash','auto-draft','draft','checkout-draft')
+				AND ( m.meta_value IS NULL OR m.meta_value <> %s )" . ( $before > 0 ? ' AND o.id < %d' : '' ) . '
+				ORDER BY o.id DESC LIMIT %d';
+		} else {
+			$sql = "SELECT p.ID FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s
+				WHERE p.post_type = 'shop_order' AND p.post_status NOT IN ('trash','auto-draft','draft','checkout-draft')
+				AND ( m.meta_value IS NULL OR m.meta_value <> %s )" . ( $before > 0 ? ' AND p.ID < %d' : '' ) . '
+				ORDER BY p.ID DESC LIMIT %d';
+		}
+		$args = $before > 0 ? array( self::META_MEDIUM_V, $stamp, $before, (int) $limit ) : array( self::META_MEDIUM_V, $stamp, (int) $limit );
+		return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( $sql, $args ) ) ); // phpcs:ignore WordPress.DB
+	}
+
+	/**
+	 * One batch of orders whose Medium is missing or from another version.
+	 * Walks down by order ID, so every run moves on and the chain always ends.
+	 *
+	 * @param int $before Lower than this order ID (0: start from the newest).
+	 */
+	public static function backfill_mediums( $before = 0 ) {
+		$before  = (int) $before > 1 ? (int) $before : 0; // 1 was 1.4.3's hourly flag.
 		$stamp   = self::medium_stamp();
 		$hubspot = class_exists( 'AWD_Lead_Signal_HubSpot' ) && AWD_Lead_Signal_HubSpot::enabled();
-		$batch   = $hubspot ? 50 : 200;
-		$ids   = wc_get_orders(
-			array(
-				'type'       => 'shop_order',
-				'status'     => array_keys( wc_get_order_statuses() ),
-				'limit'      => $batch,
-				'return'     => 'ids',
-				'orderby'    => 'ID',
-				'order'      => 'DESC',
-				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery
-					'relation' => 'OR',
-					array( 'key' => self::META_MEDIUM_V, 'compare' => 'NOT EXISTS' ),
-					array( 'key' => self::META_MEDIUM_V, 'value' => $stamp, 'compare' => '!=' ),
-				),
-			)
-		);
-		foreach ( (array) $ids as $id ) {
+		$batch   = $hubspot ? 25 : 200;
+		$ids     = self::unsorted_ids( $stamp, $before, $batch );
+		foreach ( $ids as $id ) {
 			$order = wc_get_order( $id );
-			if ( ! $order instanceof WC_Order ) {
-				continue;
+			if ( $order instanceof WC_Order ) {
+				if ( $hubspot && ! self::ask_hubspot( $order ) ) {
+					// HubSpot could not answer: stop here, the hourly run starts again.
+					return;
+				}
+				self::store_medium( $order );
+			} else {
+				// Not an order WooCommerce can load: mark it so it is not picked again.
+				self::write_meta_id( $id, array( self::META_MEDIUM_V => $stamp ) );
 			}
-			if ( $hubspot && ! self::ask_hubspot( $order ) ) {
-				// HubSpot could not answer: stop here, the hourly run tries again.
-				return;
-			}
-			self::store_medium( $order );
 		}
-		if ( count( (array) $ids ) >= $batch ) {
-			if ( ! $recurring && function_exists( 'as_enqueue_async_action' ) ) {
-				as_enqueue_async_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' );
+		if ( count( $ids ) >= $batch ) {
+			if ( function_exists( 'as_enqueue_async_action' ) ) {
+				as_enqueue_async_action( self::MEDIUM_HOOK, array( 'before' => min( $ids ) ), 'awd-lead-signal' );
 			}
 		} else {
 			update_option( self::MEDIUM_OPTION, $stamp, false );
+		}
+	}
+
+	/** Hourly: one batch from the newest, for orders saved without a Medium. */
+	public static function backfill_hourly() {
+		if ( get_option( self::MEDIUM_OPTION ) !== self::medium_stamp() ) {
+			return; // The full run is still going.
+		}
+		$stamp   = self::medium_stamp();
+		$hubspot = class_exists( 'AWD_Lead_Signal_HubSpot' ) && AWD_Lead_Signal_HubSpot::enabled();
+		foreach ( self::unsorted_ids( $stamp, 0, $hubspot ? 25 : 200 ) as $id ) {
+			$order = wc_get_order( $id );
+			if ( ! $order instanceof WC_Order ) {
+				self::write_meta_id( $id, array( self::META_MEDIUM_V => $stamp ) );
+				continue;
+			}
+			if ( $hubspot && ! self::ask_hubspot( $order ) ) {
+				return;
+			}
+			self::store_medium( $order );
 		}
 	}
 
@@ -902,11 +1083,15 @@ final class AWD_Lead_Signal_Orders {
 	 * @return bool False when HubSpot could not answer.
 	 */
 	private static function ask_hubspot( WC_Order $order ) {
-		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || '' !== (string) $order->get_meta( self::META_HUBSPOT ) ) {
-			return true;
+		$known = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
+		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && 2 === (int) ( $known['v'] ?? 0 ) ) ) {
+			return true; // Our own data, or already asked (1.4.3 answers without a version are asked again).
 		}
 		if ( 'admin' === $order->get_created_via() || 'admin' === (string) $order->get_meta( self::WC_PREFIX . 'source_type' ) ) {
 			return true;
+		}
+		if ( self::renewal_parent( $order ) ) {
+			return true; // Renewals take the first order's source.
 		}
 		$contact = AWD_Lead_Signal_HubSpot::contact( $order->get_billing_email() );
 		if ( is_wp_error( $contact ) ) {
@@ -915,7 +1100,16 @@ final class AWD_Lead_Signal_Orders {
 		usleep( 250000 ); // HubSpot allows a few searches a second.
 		$created = $order->get_date_created();
 		$result  = is_array( $contact ) ? AWD_Lead_Signal_HubSpot::result( $contact, $created ? $created->getTimestamp() : time() ) : null;
-		$value   = wp_json_encode( array( 'c' => $result['c'] ?? '', 's' => $result['s'] ?? '', 't' => time() ) );
+		$value   = wp_json_encode(
+			array(
+				'v'  => 2,
+				'c'  => $result['c'] ?? '',
+				's'  => $result['s'] ?? '',
+				'c2' => $result['c2'] ?? '',
+				's2' => $result['s2'] ?? '',
+				't'  => time(),
+			)
+		);
 		self::write_meta( $order, array( self::META_HUBSPOT => $value ) );
 		// The loaded order must see it too, so its Medium is worked out from HubSpot.
 		$order->add_meta_data( self::META_HUBSPOT, $value, true );
