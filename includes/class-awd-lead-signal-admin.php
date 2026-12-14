@@ -118,15 +118,23 @@ class AWD_Lead_Signal_Admin {
 			<button type="submit" class="button">Show</button>
 		</form>
 		<table class="widefat striped" style="max-width:900px">
-			<thead><tr><th>Channel</th><th style="text-align:right">Orders</th><th style="text-align:right">Revenue</th><th style="text-align:right">Share of revenue</th></tr></thead>
+			<thead><tr><th>Channel (Medium: Source)</th><th style="text-align:right">Orders</th><th style="text-align:right">Revenue</th><th style="text-align:right">Share of revenue</th></tr></thead>
 			<tbody>
-			<?php foreach ( $report['channels'] as $channel => $row ) : ?>
+			<?php foreach ( $report['mediums'] as $medium => $row ) : ?>
 				<tr>
-					<td><?php echo esc_html( AWD_Lead_Signal_Orders::label( $channel ) ); ?></td>
-					<td style="text-align:right"><?php echo (int) $row['orders']; ?></td>
-					<td style="text-align:right"><?php echo esc_html( $money( $row['revenue'] ) ); ?></td>
-					<td style="text-align:right"><?php echo $total['revenue'] > 0 ? esc_html( number_format_i18n( 100 * $row['revenue'] / $total['revenue'], 1 ) . '%' ) : '&ndash;'; ?></td>
+					<td><strong><?php echo esc_html( $medium ); ?></strong></td>
+					<td style="text-align:right"><strong><?php echo (int) $row['orders']; ?></strong></td>
+					<td style="text-align:right"><strong><?php echo esc_html( $money( $row['revenue'] ) ); ?></strong></td>
+					<td style="text-align:right"><strong><?php echo $total['revenue'] > 0 ? esc_html( number_format_i18n( 100 * $row['revenue'] / $total['revenue'], 1 ) . '%' ) : '&ndash;'; ?></strong></td>
 				</tr>
+				<?php foreach ( $row['sources'] as $source => $srow ) : ?>
+					<tr>
+						<td style="padding-left:24px"><?php echo esc_html( $medium . ': ' . $source ); ?></td>
+						<td style="text-align:right"><?php echo (int) $srow['orders']; ?></td>
+						<td style="text-align:right"><?php echo esc_html( $money( $srow['revenue'] ) ); ?></td>
+						<td style="text-align:right"><?php echo $total['revenue'] > 0 ? esc_html( number_format_i18n( 100 * $srow['revenue'] / $total['revenue'], 1 ) . '%' ) : '&ndash;'; ?></td>
+					</tr>
+				<?php endforeach; ?>
 			<?php endforeach; ?>
 			<?php if ( ! $report['channels'] ) : ?>
 				<tr><td colspan="4">No paid orders in this month.</td></tr>

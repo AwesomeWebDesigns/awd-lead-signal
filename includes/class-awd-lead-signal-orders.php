@@ -31,7 +31,7 @@
  * next to GTM4WP, EngageBay, Site Kit or another plugin that sends purchases.
  *
  * Order meta (HPOS compatible):
- *   _awd_channel       Channel key, see channels().
+ *   _awd_channel       Channel key, see channels(). Shown as "Medium: Source", see name().
  *   _awd_touch         JSON of the last touch (source, medium, campaign, term, content, click, ref, lp, ts).
  *   _awd_touch_first   JSON of the first touch.
  *   _awd_gclid, _awd_gbraid, _awd_wbraid  Google Ads click IDs (90 days, same cookie as the form leads).
@@ -60,28 +60,143 @@ final class AWD_Lead_Signal_Orders {
 	/** Channels a Google Ads click in the last 90 days takes the order from. */
 	const ADS_OVERRIDES = array( 'organic_search', 'organic_social', 'ai', 'referral', 'direct', 'other_campaign', 'unknown' );
 
-	/** Channel keys and their labels, in the order the report lists them. */
+	/**
+	 * Channel keys and their Medium label, in the order the report lists them.
+	 * The full name shown to people is "Medium: Source", see name().
+	 */
 	public static function channels() {
 		return array(
-			'google_ads'     => 'Google Ads',
-			'microsoft_ads'  => 'Microsoft Ads',
+			'google_ads'     => 'Paid search',
+			'microsoft_ads'  => 'Paid search',
 			'paid_social'    => 'Paid social',
-			'other_paid'     => 'Other paid ads',
-			'organic_search' => 'Organic search (SEO)',
+			'other_paid'     => 'Paid other',
+			'organic_search' => 'Organic search',
 			'organic_social' => 'Organic social',
-			'ai'             => 'AI assistants',
+			'ai'             => 'AI',
 			'email'          => 'Email',
 			'referral'       => 'Referral',
-			'other_campaign' => 'Other campaign',
+			'other_campaign' => 'Campaign',
 			'direct'         => 'Direct',
 			'manual'         => 'Manual order',
 			'unknown'        => 'Unknown',
 		);
 	}
 
+	/** Medium label of a channel key. */
 	public static function label( $channel ) {
 		$all = self::channels();
 		return isset( $all[ $channel ] ) ? $all[ $channel ] : $all['unknown'];
+	}
+
+	/** Known places by word, in the order they are checked (AI and mail before the search engine that hosts them). */
+	const SOURCE_NAMES = array(
+		'chatgpt' => 'ChatGPT', 'openai' => 'ChatGPT', 'perplexity' => 'Perplexity', 'gemini' => 'Gemini', 'copilot' => 'Copilot',
+		'claude' => 'Claude', 'deepseek' => 'DeepSeek', 'grok' => 'Grok', 'bard' => 'Gemini', 'mistral' => 'Mistral',
+		'gmail' => 'Gmail', 'outlook' => 'Outlook', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'engagebay' => 'EngageBay',
+		'brevo' => 'Brevo', 'sendinblue' => 'Brevo', 'constantcontact' => 'Constant Contact', 'activecampaign' => 'ActiveCampaign',
+		'mailerlite' => 'MailerLite', 'campaignmonitor' => 'Campaign Monitor', 'omnisend' => 'Omnisend', 'convertkit' => 'Kit', 'hubspot' => 'HubSpot',
+		'facebook' => 'Facebook', 'fb' => 'Facebook', 'meta' => 'Facebook', 'messenger' => 'Messenger', 'instagram' => 'Instagram', 'ig' => 'Instagram',
+		'threads' => 'Threads', 'twitter' => 'X', 'linkedin' => 'LinkedIn', 'lnkd' => 'LinkedIn', 'pinterest' => 'Pinterest', 'reddit' => 'Reddit',
+		'tiktok' => 'TikTok', 'youtube' => 'YouTube', 'youtu' => 'YouTube', 'snapchat' => 'Snapchat', 'quora' => 'Quora', 'tumblr' => 'Tumblr',
+		'whatsapp' => 'WhatsApp', 'nextdoor' => 'Nextdoor', 'bsky' => 'Bluesky', 'bluesky' => 'Bluesky', 'telegram' => 'Telegram', 'discord' => 'Discord',
+		'google' => 'Google', 'adwords' => 'Google', 'bing' => 'Bing', 'microsoft' => 'Bing', 'msn' => 'Bing', 'yahoo' => 'Yahoo',
+		'duckduckgo' => 'DuckDuckGo', 'ecosia' => 'Ecosia', 'baidu' => 'Baidu', 'yandex' => 'Yandex', 'brave' => 'Brave', 'startpage' => 'Startpage',
+		'qwant' => 'Qwant', 'aol' => 'AOL', 'naver' => 'Naver',
+	);
+
+	/** Click IDs that name their network by themselves. */
+	const CLICK_SOURCES = array(
+		'gclid' => 'Google', 'gbraid' => 'Google', 'wbraid' => 'Google', 'msclkid' => 'Bing', 'ttclid' => 'TikTok',
+		'li_fat_id' => 'LinkedIn', 'twclid' => 'X', 'ScCid' => 'Snapchat', 'fbclid' => 'Facebook', 'epik' => 'Pinterest',
+	);
+
+	/** Channels shown without a source. */
+	const NO_SOURCE = array( 'direct', 'manual', 'unknown' );
+
+	/**
+	 * Readable name of a UTM source or host: "Google", "Instagram", "houzz.com".
+	 * Pure function, easy to test.
+	 */
+	public static function pretty_source( $value, $is_host = false ) {
+		$value = strtolower( trim( (string) $value ) );
+		if ( '' === $value ) {
+			return '';
+		}
+		$host = preg_replace( '/^(www|m|l|lm|mobile)\./', '', $value );
+		if ( in_array( $host, array( 't.co', 'x', 'x.com' ), true ) ) {
+			return 'X';
+		}
+		if ( 'pin.it' === $host ) {
+			return 'Pinterest';
+		}
+		if ( 'meta.ai' === $host ) {
+			return 'Meta AI';
+		}
+		if ( 'mail.google.com' === $host ) {
+			return 'Gmail';
+		}
+		if ( 'mail.yahoo.com' === $host ) {
+			return 'Yahoo Mail';
+		}
+		$tokens = preg_split( '/[^a-z0-9]+/', $host, -1, PREG_SPLIT_NO_EMPTY );
+		foreach ( self::SOURCE_NAMES as $word => $name ) {
+			if ( in_array( $word, $tokens, true ) ) {
+				return $name;
+			}
+		}
+		if ( $is_host ) {
+			return $host;
+		}
+		return substr( (string) $value, 0, 60 );
+	}
+
+	/**
+	 * Source of an order for its channel. Pure function, easy to test.
+	 *
+	 * @param string $channel Channel key.
+	 * @param array  $t       Touch: source, medium, click, ref.
+	 * @return string Readable source, or '' when the channel has none.
+	 */
+	public static function source_for( $channel, array $t ) {
+		if ( in_array( $channel, self::NO_SOURCE, true ) ) {
+			return '';
+		}
+		if ( 'google_ads' === $channel ) {
+			return 'Google';
+		}
+		if ( 'microsoft_ads' === $channel ) {
+			return 'Bing';
+		}
+		$source = trim( (string) ( $t['source'] ?? '' ) );
+		$ref    = trim( (string) ( $t['ref'] ?? '' ) );
+		$click  = (string) ( $t['click'] ?? '' );
+		if ( '' !== $source && ! in_array( strtolower( $source ), array( '(direct)', '(none)', '(not set)' ), true ) ) {
+			// A referral's UTM source is often the referring host; keep it readable either way.
+			return self::pretty_source( $source, (bool) preg_match( '/\.[a-z]{2,}$/i', $source ) );
+		}
+		if ( isset( self::CLICK_SOURCES[ $click ] ) ) {
+			return self::CLICK_SOURCES[ $click ];
+		}
+		if ( '' !== $ref ) {
+			return self::pretty_source( $ref, true );
+		}
+		return '';
+	}
+
+	/** Full name of an order's channel: "Medium: Source", or the Medium alone. */
+	public static function name( $channel, array $touch = array() ) {
+		$source = self::source_for( $channel, $touch );
+		return self::label( $channel ) . ( '' !== $source ? ': ' . $source : '' );
+	}
+
+	/** Channel key and full name of an order. */
+	public static function describe( WC_Order $order ) {
+		$channel = self::channel_for( $order );
+		return array(
+			'channel' => $channel,
+			'medium'  => self::label( $channel ),
+			'source'  => self::source_for( $channel, self::touch_for( $order ) ),
+		);
 	}
 
 	public static function init() {
@@ -241,14 +356,48 @@ final class AWD_Lead_Signal_Orders {
 		return $has_click ? 'google_ads' : 'unknown';
 	}
 
-	/** Google Ads click ID saved on the order (from our 90-day click cookie). */
+	/** Google Ads click ID saved on the order (from our 90-day click cookie, or another plugin's order data). */
 	public static function has_ads_click( WC_Order $order ) {
 		foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
 			if ( '' !== (string) $order->get_meta( '_awd_' . $key ) ) {
 				return true;
 			}
 		}
+		return self::other_plugin_click( $order );
+	}
+
+	/**
+	 * Google Ads click ID that another plugin (Conversion Bridge, a UTM or
+	 * click-ID tracker...) saved on the order: a meta key ending in gclid,
+	 * gbraid or wbraid, or a saved URL or JSON that carries one.
+	 */
+	public static function other_plugin_click( WC_Order $order ) {
+		foreach ( $order->get_meta_data() as $meta ) {
+			$data = $meta->get_data();
+			$key  = (string) ( $data['key'] ?? '' );
+			if ( 0 === strpos( $key, '_awd_' ) || 0 === strpos( $key, self::WC_PREFIX ) ) {
+				continue;
+			}
+			if ( self::click_in_meta( $key, $data['value'] ?? '' ) ) {
+				return true;
+			}
+		}
 		return false;
+	}
+
+	/** Does one meta row carry a Google Ads click ID? Pure function, easy to test. */
+	public static function click_in_meta( $key, $value ) {
+		if ( is_array( $value ) || is_object( $value ) ) {
+			$value = wp_json_encode( $value );
+		}
+		$value = (string) $value;
+		if ( '' === $value || strlen( $value ) > 20000 ) {
+			return false;
+		}
+		if ( preg_match( '/(gclid|gbraid|wbraid)$/i', ltrim( $key, '_' ) ) && preg_match( '/^[A-Za-z0-9_\-]{10,200}$/', trim( $value ) ) ) {
+			return true;
+		}
+		return (bool) preg_match( '/(^|[?&"\x27\s{,])(gclid|gbraid|wbraid)("\s*:\s*"|=)[A-Za-z0-9_\-]{10,}/i', $value );
 	}
 
 	/**
@@ -528,7 +677,7 @@ final class AWD_Lead_Signal_Orders {
 			'Click ID'     => $touch['click'] ?? '',
 			'Visit'        => ! empty( $touch['ts'] ) ? wp_date( 'Y-m-d H:i', (int) $touch['ts'] ) : '',
 		);
-		echo '<p style="font-size:14px;margin:0 0 8px"><strong>' . esc_html( self::label( $channel ) ) . '</strong></p>';
+		echo '<p style="font-size:14px;margin:0 0 8px"><strong>' . esc_html( self::name( $channel, $touch ) ) . '</strong></p>';
 		echo '<table style="width:100%;font-size:12px">';
 		foreach ( $rows as $label => $value ) {
 			if ( '' !== (string) $value ) {
@@ -536,7 +685,7 @@ final class AWD_Lead_Signal_Orders {
 			}
 		}
 		if ( is_array( $first ) && $first ) {
-			echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">First visit</td><td>' . esc_html( self::label( self::classify( $first ) ) ) . '</td></tr>';
+			echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">First visit</td><td>' . esc_html( self::name( self::classify( $first ), $first ) ) . '</td></tr>';
 		}
 		echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">Google Ads click</td><td>' . ( $gclid ? 'Yes' : 'No' ) . '</td></tr>';
 		echo '</table>';
@@ -568,7 +717,8 @@ final class AWD_Lead_Signal_Orders {
 			}
 			$order = $order_or_id instanceof WC_Order ? $order_or_id : wc_get_order( $order_or_id );
 			if ( $order ) {
-				echo esc_html( self::label( self::channel_for( $order ) ) );
+				$d = self::describe( $order );
+				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
 			}
 		};
 		add_action( "manage_{$screen}_custom_column", $show, 10, 2 );
@@ -598,8 +748,9 @@ final class AWD_Lead_Signal_Orders {
 		$tz    = wp_timezone();
 		$start = new DateTimeImmutable( $month . '-01 00:00:00', $tz );
 		$end   = $start->modify( 'first day of next month' );
-		$rows  = array();
-		$total = array(
+		$rows    = array();
+		$mediums = array();
+		$total   = array(
 			'orders'  => 0,
 			'revenue' => 0.0,
 		);
@@ -617,7 +768,8 @@ final class AWD_Lead_Signal_Orders {
 				)
 			);
 			foreach ( $orders as $order ) {
-				$channel = self::channel_for( $order );
+				$d       = self::describe( $order );
+				$channel = $d['channel'];
 				$revenue = (float) $order->get_total() - (float) $order->get_total_refunded();
 				if ( ! isset( $rows[ $channel ] ) ) {
 					$rows[ $channel ] = array(
@@ -627,23 +779,57 @@ final class AWD_Lead_Signal_Orders {
 				}
 				$rows[ $channel ]['orders']++;
 				$rows[ $channel ]['revenue'] += $revenue;
+				$medium = $d['medium'];
+				$source = '' !== $d['source'] ? $d['source'] : '';
+				if ( ! isset( $mediums[ $medium ] ) ) {
+					$mediums[ $medium ] = array(
+						'orders'  => 0,
+						'revenue' => 0.0,
+						'sources' => array(),
+					);
+				}
+				$mediums[ $medium ]['orders']++;
+				$mediums[ $medium ]['revenue'] += $revenue;
+				if ( '' !== $source ) {
+					if ( ! isset( $mediums[ $medium ]['sources'][ $source ] ) ) {
+						$mediums[ $medium ]['sources'][ $source ] = array(
+							'orders'  => 0,
+							'revenue' => 0.0,
+						);
+					}
+					$mediums[ $medium ]['sources'][ $source ]['orders']++;
+					$mediums[ $medium ]['sources'][ $source ]['revenue'] += $revenue;
+				}
 				$total['orders']++;
 				$total['revenue'] += $revenue;
 			}
 			$page++;
 		} while ( count( $orders ) === 200 );
 
-		// Keep the report's channel order.
+		// Keep the report's channel order; sources by revenue.
 		$sorted = array();
 		foreach ( array_keys( self::channels() ) as $channel ) {
 			if ( isset( $rows[ $channel ] ) ) {
 				$sorted[ $channel ] = $rows[ $channel ];
 			}
 		}
+		$by_medium = array();
+		foreach ( array_unique( array_values( self::channels() ) ) as $medium ) {
+			if ( isset( $mediums[ $medium ] ) ) {
+				uasort(
+					$mediums[ $medium ]['sources'],
+					function ( $a, $b ) {
+						return $b['revenue'] <=> $a['revenue'];
+					}
+				);
+				$by_medium[ $medium ] = $mediums[ $medium ];
+			}
+		}
 		$result = array(
 			'month'    => $month,
 			'currency' => get_woocommerce_currency(),
 			'channels' => $sorted,
+			'mediums'  => $by_medium,
 			'total'    => $total,
 		);
 		$current = wp_date( 'Y-m' ) === $month;
@@ -752,11 +938,14 @@ final class AWD_Lead_Signal_Orders {
 				continue; // Never paid (for example cancelled at the payment step): nothing to report.
 			}
 			$refunded = (float) $order->get_total_refunded();
+			$d        = self::describe( $order );
 			$row      = array(
 				'order_id'        => 'awd-order-' . $order->get_id(),
 				'transaction_id'  => (string) $order->get_order_number(),
 				'status'          => $order->get_status(),
-				'channel'         => self::channel_for( $order ),
+				'channel'         => $d['channel'],
+				'medium'          => $d['medium'],
+				'source'          => $d['source'],
 				'conversion_time' => $paid->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:sP' ),
 				'value'           => round( (float) $order->get_total() - $refunded, 2 ),
 				'total'           => (float) $order->get_total(),
