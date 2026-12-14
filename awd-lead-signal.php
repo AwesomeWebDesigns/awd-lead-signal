@@ -4,7 +4,7 @@
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
  * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, lets the client mark a lead as a closed sale with its value and date for AWD Ads, and flags common junk submissions as spam. On WooCommerce stores, records the channel of each order (Google Ads, organic search, social, email, referral, direct...) with a monthly report by channel.
- * Version:           1.4.2
+ * Version:           1.4.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -28,6 +28,7 @@
  *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales
  *   define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );           // sales come from the CRM (e.g. Pipedrive), not from entries
  *   define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );             // WooCommerce: let AWD Ads upload paid orders to Google Ads
+ *   define( 'AWD_LEAD_SIGNAL_HUBSPOT_TOKEN', 'pat-...' );      // WooCommerce: HubSpot source for older orders (or save it on the Lead Signal page)
  *
  * Closed sales for AWD Ads: see includes/class-awd-lead-signal-sales.php.
  * WooCommerce order channels: see includes/class-awd-lead-signal-orders.php.
@@ -35,7 +36,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.2' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.3' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -48,6 +49,9 @@ require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-sales.php';
 
 // Channel of each WooCommerce order (only runs when WooCommerce is active).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-orders.php';
+
+// HubSpot source for older orders (optional, needs a private app token).
+require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-hubspot.php';
 
 // Lead Signal page under the shared AWD Digital admin menu.
 if ( is_admin() ) {
@@ -361,6 +365,7 @@ add_action( 'plugins_loaded', function () {
 	}
 	if ( $shop ) {
 		AWD_Lead_Signal_Orders::init();
+		AWD_Lead_Signal_HubSpot::init();
 	}
 }, 20 );
 

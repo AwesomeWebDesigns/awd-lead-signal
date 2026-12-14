@@ -50,6 +50,12 @@ final class AWD_Lead_Signal_Orders {
 	const META_FIRST   = '_awd_touch_first';
 	const DAYS         = 90;
 	const WC_PREFIX    = '_wc_order_attribution_';
+	const META_MEDIUM   = '_awd_medium';
+	const META_MEDIUM_V = '_awd_medium_v';
+	const MEDIUM_HOOK   = 'awd_lead_signal_medium_backfill';
+	const MEDIUM_OPTION = 'awd_lead_signal_medium_version';
+	const MEDIUM_PARAM  = 'awd_medium';
+	const META_HUBSPOT  = '_awd_hubspot';
 
 	/** Click IDs read from the landing page URL, strongest first. */
 	const CLICK_KEYS = array( 'gclid', 'gbraid', 'wbraid', 'msclkid', 'ttclid', 'li_fat_id', 'twclid', 'ScCid', 'fbclid', 'epik' );
@@ -88,6 +94,20 @@ final class AWD_Lead_Signal_Orders {
 		return isset( $all[ $channel ] ) ? $all[ $channel ] : $all['unknown'];
 	}
 
+	/** Medium key of a channel, used to store and filter orders: "paid_search". */
+	public static function medium_key( $channel ) {
+		return str_replace( ' ', '_', strtolower( self::label( $channel ) ) );
+	}
+
+	/** Medium keys and labels, in report order, without repeats. */
+	public static function mediums() {
+		$out = array();
+		foreach ( self::channels() as $channel => $label ) {
+			$out[ self::medium_key( $channel ) ] = $label;
+		}
+		return $out;
+	}
+
 	/** Known places by word, in the order they are checked (AI and mail before the search engine that hosts them). */
 	const SOURCE_NAMES = array(
 		'chatgpt' => 'ChatGPT', 'openai' => 'ChatGPT', 'perplexity' => 'Perplexity', 'gemini' => 'Gemini', 'copilot' => 'Copilot',
@@ -95,6 +115,7 @@ final class AWD_Lead_Signal_Orders {
 		'gmail' => 'Gmail', 'outlook' => 'Outlook', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'engagebay' => 'EngageBay',
 		'brevo' => 'Brevo', 'sendinblue' => 'Brevo', 'constantcontact' => 'Constant Contact', 'activecampaign' => 'ActiveCampaign',
 		'mailerlite' => 'MailerLite', 'campaignmonitor' => 'Campaign Monitor', 'omnisend' => 'Omnisend', 'convertkit' => 'Kit', 'hubspot' => 'HubSpot',
+		'automatewoo' => 'AutomateWoo', 'mailpoet' => 'MailPoet', 'sendgrid' => 'SendGrid', 'woocommerce' => 'WooCommerce',
 		'facebook' => 'Facebook', 'fb' => 'Facebook', 'meta' => 'Facebook', 'messenger' => 'Messenger', 'instagram' => 'Instagram', 'ig' => 'Instagram',
 		'threads' => 'Threads', 'twitter' => 'X', 'linkedin' => 'LinkedIn', 'lnkd' => 'LinkedIn', 'pinterest' => 'Pinterest', 'reddit' => 'Reddit',
 		'tiktok' => 'TikTok', 'youtube' => 'YouTube', 'youtu' => 'YouTube', 'snapchat' => 'Snapchat', 'quora' => 'Quora', 'tumblr' => 'Tumblr',
@@ -114,11 +135,12 @@ final class AWD_Lead_Signal_Orders {
 	const NO_SOURCE = array( 'direct', 'manual', 'unknown' );
 
 	/**
-	 * Readable name of a UTM source or host: "Google", "Instagram", "houzz.com".
+	 * Readable name of a UTM source or host: "Google", "Instagram", "Houzz.com".
 	 * Pure function, easy to test.
 	 */
 	public static function pretty_source( $value, $is_host = false ) {
-		$value = strtolower( trim( (string) $value ) );
+		$raw   = trim( (string) $value );
+		$value = strtolower( $raw );
 		if ( '' === $value ) {
 			return '';
 		}
@@ -144,10 +166,11 @@ final class AWD_Lead_Signal_Orders {
 				return $name;
 			}
 		}
+		// Unknown names keep their own spelling and always start with a capital letter.
 		if ( $is_host ) {
-			return $host;
+			return ucfirst( $host );
 		}
-		return substr( (string) $value, 0, 60 );
+		return ucfirst( substr( $raw, 0, 60 ) );
 	}
 
 	/**
@@ -205,11 +228,21 @@ final class AWD_Lead_Signal_Orders {
 		add_action( 'woocommerce_checkout_order_created', array( __CLASS__, 'capture' ), 20 );
 		// Checkout block (Store API).
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( __CLASS__, 'capture' ), 20 );
+		// Store the Medium on new orders, so the orders list can filter by it.
+		add_action( 'woocommerce_checkout_order_created', array( __CLASS__, 'store_medium' ), 30 );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( __CLASS__, 'store_medium' ), 30 );
+		add_action( self::MEDIUM_HOOK, array( __CLASS__, 'backfill_mediums' ) );
+		add_action( 'admin_init', array( __CLASS__, 'schedule_backfill' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 
 		if ( is_admin() ) {
 			add_action( 'add_meta_boxes', array( __CLASS__, 'add_meta_box' ), 30 );
 			add_action( 'admin_init', array( __CLASS__, 'register_column' ) );
+			// Medium filter in the orders list (HPOS and the classic posts list).
+			add_action( 'woocommerce_order_list_table_restrict_manage_orders', array( __CLASS__, 'medium_dropdown' ), 20 );
+			add_action( 'restrict_manage_posts', array( __CLASS__, 'medium_dropdown_posts' ), 20 );
+			add_filter( 'woocommerce_order_list_table_prepare_items_query_args', array( __CLASS__, 'filter_hpos_query' ) );
+			add_action( 'pre_get_posts', array( __CLASS__, 'filter_posts_query' ) );
 		}
 	}
 
@@ -346,6 +379,11 @@ final class AWD_Lead_Signal_Orders {
 		if ( 'admin' === $type || 'admin' === $order->get_created_via() ) {
 			return 'manual';
 		}
+		// Older orders: HubSpot's source for the buyer beats WooCommerce's guess.
+		$hs = self::hubspot_result( $order );
+		if ( $hs ) {
+			return self::prefer_ads( $hs['c'], $has_click );
+		}
 		$touch = self::touch_from_woocommerce( $order );
 		if ( $touch ) {
 			return self::prefer_ads( self::classify( $touch ), $has_click );
@@ -354,6 +392,12 @@ final class AWD_Lead_Signal_Orders {
 			return self::prefer_ads( 'direct', $has_click );
 		}
 		return $has_click ? 'google_ads' : 'unknown';
+	}
+
+	/** HubSpot's channel and source saved on an older order, or null. */
+	public static function hubspot_result( WC_Order $order ) {
+		$hs = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
+		return ( is_array( $hs ) && ! empty( $hs['c'] ) && isset( self::channels()[ $hs['c'] ] ) ) ? $hs : null;
 	}
 
 	/** Google Ads click ID saved on the order (from our 90-day click cookie, or another plugin's order data). */
@@ -411,7 +455,14 @@ final class AWD_Lead_Signal_Orders {
 	/** The last touch saved on the order, or one built from WooCommerce's attribution data. */
 	public static function touch_for( WC_Order $order ) {
 		$saved = json_decode( (string) $order->get_meta( self::META_TOUCH ), true );
-		return is_array( $saved ) ? $saved : self::touch_from_woocommerce( $order );
+		if ( is_array( $saved ) ) {
+			return $saved;
+		}
+		$hs = '' === (string) $order->get_meta( self::META_CHANNEL ) ? self::hubspot_result( $order ) : null;
+		if ( $hs ) {
+			return '' !== (string) ( $hs['s'] ?? '' ) ? array( 'source' => (string) $hs['s'] ) : array();
+		}
+		return self::touch_from_woocommerce( $order );
 	}
 
 	/** WooCommerce (8.5+) stores its own origin on each order; read it in the same shape as our touch. */
@@ -689,7 +740,9 @@ final class AWD_Lead_Signal_Orders {
 		}
 		echo '<tr><td style="color:#646970;padding:1px 6px 1px 0">Google Ads click</td><td>' . ( $gclid ? 'Yes' : 'No' ) . '</td></tr>';
 		echo '</table>';
-		if ( $from_wc && 'unknown' !== $channel ) {
+		if ( $from_wc && 'manual' !== $channel && self::hubspot_result( $order ) ) {
+			echo '<p class="description">Worked out from the buyer\'s source in HubSpot.</p>';
+		} elseif ( $from_wc && 'unknown' !== $channel ) {
 			echo '<p class="description">Worked out from WooCommerce\'s own origin data.</p>';
 		}
 	}
@@ -718,11 +771,210 @@ final class AWD_Lead_Signal_Orders {
 			$order = $order_or_id instanceof WC_Order ? $order_or_id : wc_get_order( $order_or_id );
 			if ( $order ) {
 				$d = self::describe( $order );
+				if ( (string) $order->get_meta( self::META_MEDIUM ) !== self::medium_key( $d['channel'] ) ) {
+					self::store_medium( $order, $d['channel'], false );
+				}
 				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
 			}
 		};
 		add_action( "manage_{$screen}_custom_column", $show, 10, 2 );
 		add_action( "manage_{$screen}_posts_custom_column", $show, 10, 2 );
+	}
+
+	/* ------------------------------------------------------------------ *
+	 * Medium filter in the orders list
+	 * ------------------------------------------------------------------ */
+
+	/**
+	 * Save the order's Medium for the list filter.
+	 *
+	 * Written straight to the meta table, so the order is not saved again:
+	 * no order hooks run, date_modified stays, and CRMs do not sync it again.
+	 *
+	 * @param WC_Order|int $order   Order or ID.
+	 * @param string|null  $channel Channel key, worked out when null.
+	 * @param bool         $stamp   Mark the order as sorted for this version (false: only fix the Medium, the background run still checks it).
+	 */
+	public static function store_medium( $order, $channel = null, $stamp = true ) {
+		$order = $order instanceof WC_Order ? $order : wc_get_order( $order );
+		if ( ! $order instanceof WC_Order || 'shop_order' !== $order->get_type() ) {
+			return;
+		}
+		$channel = null === $channel ? self::channel_for( $order ) : $channel;
+		$values = array( self::META_MEDIUM => self::medium_key( $channel ) );
+		if ( $stamp ) {
+			$values[ self::META_MEDIUM_V ] = self::medium_stamp();
+		}
+		self::write_meta( $order, $values );
+	}
+
+	/** Version mark of the stored Medium; changes when the plugin or the HubSpot connection does, so orders are sorted again. */
+	public static function medium_stamp() {
+		return AWD_LEAD_SIGNAL_VERSION . ( class_exists( 'AWD_Lead_Signal_HubSpot' ) && AWD_Lead_Signal_HubSpot::enabled() ? '+hs' : '' );
+	}
+
+	/** Write meta rows straight to the table, without saving the order. */
+	private static function write_meta( WC_Order $order, array $values ) {
+		$id = $order->get_id();
+		if ( self::hpos() ) {
+			global $wpdb;
+			$table = $wpdb->prefix . 'wc_orders_meta';
+			foreach ( $values as $key => $value ) {
+				$wpdb->delete( $table, array( 'order_id' => $id, 'meta_key' => $key ) ); // phpcs:ignore WordPress.DB
+				$wpdb->insert( $table, array( 'order_id' => $id, 'meta_key' => $key, 'meta_value' => $value ) ); // phpcs:ignore WordPress.DB
+			}
+		} else {
+			foreach ( $values as $key => $value ) {
+				update_post_meta( $id, $key, $value );
+			}
+		}
+		// Drop the cached copy so the next read sees the new meta.
+		if ( function_exists( 'wc_get_container' ) && class_exists( '\\Automattic\\WooCommerce\\Caches\\OrderCache' ) ) {
+			try {
+				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );
+			} catch ( \Throwable $e ) {
+				unset( $e );
+			}
+		}
+	}
+
+	private static function hpos() {
+		return class_exists( '\\Automattic\\WooCommerce\\Utilities\\OrderUtil' ) && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+	}
+
+	/** Sort older orders in the background once per plugin version, and check hourly for missed ones. */
+	public static function schedule_backfill() {
+		if ( ! function_exists( 'as_enqueue_async_action' ) || ! function_exists( 'as_has_scheduled_action' ) ) {
+			return;
+		}
+		if ( get_option( self::MEDIUM_OPTION ) !== self::medium_stamp() && ! as_has_scheduled_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' ) ) {
+			as_enqueue_async_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' );
+		}
+		if ( function_exists( 'as_schedule_recurring_action' ) && ! as_has_scheduled_action( self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' ) ) {
+			as_schedule_recurring_action( time() + HOUR_IN_SECONDS, HOUR_IN_SECONDS, self::MEDIUM_HOOK, array( 'recurring' => 1 ), 'awd-lead-signal' );
+		}
+	}
+
+	/** One batch of orders whose Medium is missing or from another version; queues the next batch. */
+	public static function backfill_mediums( $recurring = 0 ) {
+		$stamp   = self::medium_stamp();
+		$hubspot = class_exists( 'AWD_Lead_Signal_HubSpot' ) && AWD_Lead_Signal_HubSpot::enabled();
+		$batch   = $hubspot ? 50 : 200;
+		$ids   = wc_get_orders(
+			array(
+				'type'       => 'shop_order',
+				'status'     => array_keys( wc_get_order_statuses() ),
+				'limit'      => $batch,
+				'return'     => 'ids',
+				'orderby'    => 'ID',
+				'order'      => 'DESC',
+				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery
+					'relation' => 'OR',
+					array( 'key' => self::META_MEDIUM_V, 'compare' => 'NOT EXISTS' ),
+					array( 'key' => self::META_MEDIUM_V, 'value' => $stamp, 'compare' => '!=' ),
+				),
+			)
+		);
+		foreach ( (array) $ids as $id ) {
+			$order = wc_get_order( $id );
+			if ( ! $order instanceof WC_Order ) {
+				continue;
+			}
+			if ( $hubspot && ! self::ask_hubspot( $order ) ) {
+				// HubSpot could not answer: stop here, the hourly run tries again.
+				return;
+			}
+			self::store_medium( $order );
+		}
+		if ( count( (array) $ids ) >= $batch ) {
+			if ( ! $recurring && function_exists( 'as_enqueue_async_action' ) ) {
+				as_enqueue_async_action( self::MEDIUM_HOOK, array(), 'awd-lead-signal' );
+			}
+		} else {
+			update_option( self::MEDIUM_OPTION, $stamp, false );
+		}
+	}
+
+	/**
+	 * Ask HubSpot for an older order's source, once per order.
+	 * Orders Lead Signal tracked itself, and manual orders, are skipped.
+	 *
+	 * @return bool False when HubSpot could not answer.
+	 */
+	private static function ask_hubspot( WC_Order $order ) {
+		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || '' !== (string) $order->get_meta( self::META_HUBSPOT ) ) {
+			return true;
+		}
+		if ( 'admin' === $order->get_created_via() || 'admin' === (string) $order->get_meta( self::WC_PREFIX . 'source_type' ) ) {
+			return true;
+		}
+		$contact = AWD_Lead_Signal_HubSpot::contact( $order->get_billing_email() );
+		if ( is_wp_error( $contact ) ) {
+			return false;
+		}
+		usleep( 250000 ); // HubSpot allows a few searches a second.
+		$created = $order->get_date_created();
+		$result  = is_array( $contact ) ? AWD_Lead_Signal_HubSpot::result( $contact, $created ? $created->getTimestamp() : time() ) : null;
+		$value   = wp_json_encode( array( 'c' => $result['c'] ?? '', 's' => $result['s'] ?? '', 't' => time() ) );
+		self::write_meta( $order, array( self::META_HUBSPOT => $value ) );
+		// The loaded order must see it too, so its Medium is worked out from HubSpot.
+		$order->add_meta_data( self::META_HUBSPOT, $value, true );
+		return true;
+	}
+
+	/** Chosen Medium from the list URL, or ''. */
+	private static function chosen_medium() {
+		$value = isset( $_GET[ self::MEDIUM_PARAM ] ) ? sanitize_key( wp_unslash( $_GET[ self::MEDIUM_PARAM ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		return isset( self::mediums()[ $value ] ) ? $value : '';
+	}
+
+	/** The dropdown (HPOS orders list). */
+	public static function medium_dropdown( $order_type = 'shop_order' ) {
+		if ( 'shop_order' !== $order_type ) {
+			return;
+		}
+		$chosen = self::chosen_medium();
+		echo '<select name="' . esc_attr( self::MEDIUM_PARAM ) . '" id="awd-medium-filter">';
+		echo '<option value="">' . esc_html__( 'All mediums', 'awd-lead-signal' ) . '</option>';
+		foreach ( self::mediums() as $key => $label ) {
+			echo '<option value="' . esc_attr( $key ) . '"' . selected( $chosen, $key, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select>';
+	}
+
+	/** The dropdown (classic posts orders list). */
+	public static function medium_dropdown_posts( $post_type = '' ) {
+		if ( 'shop_order' === $post_type ) {
+			self::medium_dropdown( 'shop_order' );
+		}
+	}
+
+	/** Meta query for the chosen Medium. */
+	private static function medium_clause( $medium ) {
+		return array( 'key' => self::META_MEDIUM, 'value' => $medium, 'compare' => '=' );
+	}
+
+	public static function filter_hpos_query( $args ) {
+		$medium = self::chosen_medium();
+		if ( '' !== $medium ) {
+			$args['meta_query']   = isset( $args['meta_query'] ) && is_array( $args['meta_query'] ) ? $args['meta_query'] : array(); // phpcs:ignore WordPress.DB.SlowDBQuery
+			$args['meta_query'][] = self::medium_clause( $medium );
+		}
+		return $args;
+	}
+
+	public static function filter_posts_query( $query ) {
+		if ( ! is_admin() || ! $query->is_main_query() || 'shop_order' !== $query->get( 'post_type' ) ) {
+			return;
+		}
+		$medium = self::chosen_medium();
+		if ( '' === $medium ) {
+			return;
+		}
+		$meta   = $query->get( 'meta_query' );
+		$meta   = is_array( $meta ) ? $meta : array();
+		$meta[] = self::medium_clause( $medium );
+		$query->set( 'meta_query', $meta );
 	}
 
 	/* ------------------------------------------------------------------ *
@@ -739,7 +991,7 @@ final class AWD_Lead_Signal_Orders {
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month ) ) {
 			$month = wp_date( 'Y-m' );
 		}
-		$key    = 'awd_ls_orders_' . str_replace( array( '-', '.' ), '_', AWD_LEAD_SIGNAL_VERSION . '_' . $month );
+		$key    = 'awd_ls_orders_' . md5( self::medium_stamp() . '|' . get_option( self::MEDIUM_OPTION ) . '|' . $month );
 		$cached = get_transient( $key );
 		if ( is_array( $cached ) ) {
 			return $cached;
