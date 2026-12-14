@@ -9,17 +9,66 @@ Built by [AWD Digital](https://awddigital.ca/).
 - **Pushes a `lead_valid` dataLayer event** after a Gravity Forms entry is saved and is not spam, with `form_id`, `form_title`, `entry_id` and SHA-256 hashed email and phone for Google Ads Enhanced Conversions.
 - **Works with every confirmation type.** Text confirmations print the event inline. Page and redirect confirmations get a one-time `?awd_lead=` token, so the event fires once on the thank-you page and never on a refresh, a bookmark or a bot that loads the URL directly.
 - **Captures click IDs** (GCLID, GBRAID, WBRAID) from the landing page and saves them on the entry, for offline conversion imports.
+- **Marks closed sales for AWD Ads.** A "Closed sale (AWD Ads)" box on each Gravity Forms entry lets the client mark a lead as a sale, with its value, currency and date. Only those sales are exposed to AWD Ads, which uploads them to Google Ads as offline conversions. No Google Ads credentials are stored on the site.
 - **Flags common junk as spam**: links in name fields, invalid North American phone numbers, and email domains you block per site. Can be turned off per site.
+- **Knows where each WooCommerce order came from** (only on sites with WooCommerce): Google Ads, Microsoft Ads, paid social, organic search, organic social, AI assistants, email, referral, direct and more, with a monthly orders and revenue report by channel. See below.
 
 ## Admin page
 
-AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, and the GTM setup.
+AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, the closed sales for AWD Ads (count, endpoint and whether the key is set), and the GTM setup.
+
+## Closed sales for AWD Ads
+
+1. Open a lead in Forms > Entries, tick "This lead became a sale", enter the value and the sale date, and click Save sale. A note is added to the entry. Untick it to remove the sale.
+2. The sale time sent to Google Ads is 23:59 on the sale date (site time zone), or the current time for today. It is never earlier than one minute after the lead came in and never in the future, because Google Ads rejects those.
+3. AWD Ads reads the sales from `GET /wp-json/awd-lead-signal/v1/sales` with the header `X-AWD-Key: <AWD_LEAD_SIGNAL_ADS_KEY>`. The endpoint is off until that key is set in wp-config.php (an administrator signed in with an application password can also read it).
+   - Parameters: `since` (UTC `Y-m-d H:i:s`; only sales saved or changed after it), `form_id`, `page`, `per_page` (up to 500). Sales are sorted by `updated`, so the last `updated` is the next `since`.
+   - Each sale: `entry_id`, `order_id` (`awd-lead-<entry_id>`, for de-duplication), `form_id`, `form_title`, `lead_time`, `conversion_time` (Google Ads format with the site's offset), `value` (null when blank), `currency`, `updated`, and when present `gclid`, `gbraid`, `wbraid`, `sha256_email_address`, `sha256_phone_number`. Plain email and phone never leave the site.
+4. Clients who track deals in a CRM such as Pipedrive can skip the box: AWD Ads can take won deals from the CRM, as long as the deal carries the lead's GCLID (or its email for a hashed match). Other code can also mark a sale with `AWD_Lead_Signal_Sales::mark( $entry_id, $value, $currency, 'Y-m-d' )`; the actions `awd_lead_signal_sale_saved` and `awd_lead_signal_sale_cleared` fire after each change.
+
+## WooCommerce order channels
+
+Turns on by itself when WooCommerce is active, with or without Gravity Forms. It adds no dataLayer events or tags, so purchases are never counted twice next to GTM4WP, Pixel Manager, Google for WooCommerce, EngageBay or similar.
+
+1. **On every visit** a small script remembers the last visit that came from somewhere (a click ID, UTM tags or another site) in the `awd_touch` cookie, and the first one in `awd_touch_first`, for 90 days. Typed URLs, bookmarks, internal pages and payment pages (PayPal, Stripe, Klarna...) never replace it, so an order placed days after an ad click still counts for the ad (last non-direct click, like GA4). It respects the WP Consent API when a consent plugin uses it. The Google Ads click ID (GCLID, GBRAID, WBRAID) goes in the same `awd_click_ids` cookie the form leads use.
+2. **At checkout** (classic and block checkout) the visit, the channel and the click ID are saved on the order (`_awd_channel`, `_awd_touch`, `_awd_touch_first`, `_awd_gclid`...). Works with HPOS.
+3. **Orders without the cookie** (placed before 1.4.0, or with cookies blocked) are classified from WooCommerce's own order attribution data, so the report also covers past months.
+
+Channel rules, in order: GCLID/GBRAID/WBRAID is Google Ads; MSCLKID is Microsoft Ads; TikTok, LinkedIn, X and Snapchat ad click IDs are paid social; then UTM tags (`utm_medium` email, cpc/ppc/paid*/display, social, organic, referral, affiliate, read together with `utm_source`); then a Facebook or Pinterest click ID without tags is organic social (Meta adds `fbclid` to organic links too); then the referring site (search engines, social networks, webmail, ChatGPT/Perplexity/Gemini/Copilot/Claude); otherwise direct. Orders created in wp-admin are "Manual order".
+
+For Meta ads to count as paid social, add URL parameters to the ads, for example `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}`.
+
+Where to see it:
+
+- WooCommerce > Orders: a **Channel** column.
+- Each order: an **Order source (AWD Lead Signal)** box with the channel, source, medium, campaign, referrer, landing page, first visit and whether there is a Google Ads click.
+- AWD Digital > Lead Signal: **WooCommerce orders by channel** for any of the last 13 months (paid orders, revenue less refunds).
+
+For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
+
+- `GET /wp-json/awd-lead-signal/v1/orders/report?month=2026-12` returns the monthly report.
+- `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them.
+- **Off by default.** It lists orders only with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
+
+## Working next to other tracking (CallRail, Pipedrive, EngageBay...)
+
+Lead Signal sends one `lead_valid` event per real lead (the redirect token is single-use, so refreshes never repeat it) and never sends `form_submit` itself. A lead is counted twice only when another tool reports the same form or call too:
+
+- **GA4:** if GTM turns `lead_valid` into a GA4 `form_submit`, turn off "Form interactions" in GA4 Enhanced measurement.
+- **CallRail:** count each form either with `lead_valid` or with CallRail form tracking, not both. For calls, pick one primary conversion in Google Ads (CallRail or the Google forwarding number) and set the other to secondary.
+- **EngageBay, HubSpot and similar:** if their forms or scripts report conversions, count Gravity Forms leads only through `lead_valid`.
+- **Pipedrive, EngageBay or another CRM for sales:** use one source of sales per site. `define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );` hides the Closed sale box and makes the endpoint return no sales, so AWD Ads takes them from the CRM only.
+- Sales sent to Google Ads carry `order_id` `awd-lead-<entry_id>`, so a sale uploaded twice by mistake is ignored by Google Ads.
+
+On a site where another plugin already creates the form events, limit `lead_valid` to the forms it does not cover with `AWD_LEAD_SIGNAL_FORMS`, or turn it off on the whole site with `define( 'AWD_LEAD_SIGNAL_FORMS', array() );`. Click IDs, the junk filter and closed sales keep working.
+
+The Lead Signal page lists other active plugins that can report leads (CallRail, Pipedrive, EngageBay, HubSpot, Site Kit, the Gravity Forms Google Analytics add-on). Tracking added through GTM or pasted scripts is not detected there.
 
 ## Requirements
 
 - WordPress 6.0+
 - PHP 7.4+
-- Gravity Forms
+- Gravity Forms for the lead features, WooCommerce 8.5+ for order channels (either one, or both)
 
 ## GTM setup
 
@@ -35,7 +84,12 @@ define( 'AWD_LEAD_SIGNAL_FORMS', array( 1, 2 ) );                     // only th
 define( 'AWD_LEAD_SIGNAL_BLOCKED_DOMAINS', array( 'example.com' ) );  // extra email domains to mark as spam
 define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );                       // turn off the junk filter
 define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );                    // turn off update checks
+define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' );       // lets AWD Ads read closed sales
+define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );                      // sales come from the CRM (e.g. Pipedrive), not from entries
+define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );                        // WooCommerce: let AWD Ads upload paid orders to Google Ads
 ```
+
+The filter `awd_lead_signal_excluded_referrers` adds hosts that are never counted as a referral, for example the client's other domains or a payment page that is not in the built-in list.
 
 ## Updates
 
