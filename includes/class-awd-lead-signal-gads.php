@@ -156,7 +156,12 @@ final class AWD_Lead_Signal_GAds {
 			if ( '' === $id || '' === $value ) {
 				continue;
 			}
-			$out[ $id ] = array( $label ? $label : $id, $value );
+			$label = $label ? $label : $id;
+			if ( preg_match( '/^[A-Z0-9_]+$/', $label ) ) {
+				// Google's test data and some fields send codes such as WHICH_PROGRAM_ARE_YOU_INTERESTED_IN.
+				$label = ucfirst( strtolower( str_replace( '_', ' ', $label ) ) );
+			}
+			$out[ $id ] = array( $label, $value );
 		}
 		return $out;
 	}
