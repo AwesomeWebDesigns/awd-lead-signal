@@ -97,7 +97,14 @@ class AWD_Lead_Signal_HubSpot {
 		}
 		$source   = '';
 		$campaign = '';
-		if ( in_array( $channel, array( 'organic_search', 'paid_social', 'organic_social', 'referral', 'ai', 'other_campaign' ), true ) ) {
+		if ( 'organic_search' === $channel ) {
+			// HubSpot puts the search keyword in drill-down 1 ("Unknown keywords (SSL)") and the engine in drill-down 2.
+			$source = AWD_Lead_Signal_Orders::search_engine( $d2 );
+			if ( '' === $source ) {
+				$source = AWD_Lead_Signal_Orders::search_engine( $d1 );
+			}
+		}
+		if ( in_array( $channel, array( 'paid_social', 'organic_social', 'referral', 'ai', 'other_campaign' ), true ) ) {
 			$source = $d1;
 		}
 		if ( 'email' === $channel ) {
