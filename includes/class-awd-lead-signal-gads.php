@@ -11,6 +11,9 @@
  *   Webhook URL: https://example.com/wp-json/awd-lead-signal/v1/google-ads-lead
  *   Key: the key shown on the Lead Signal page.
  *
+ * Multiple-choice answers fill checkbox, radio and select fields whose choices
+ * match (e.g. "Kids"), so add-on feeds conditioned on those fields still work.
+ *
  * Every entry is marked as coming from the Google Ads lead form:
  *   - Source URL "Google Ads lead form (external)"
  *   - an entry note with the campaign and lead IDs
@@ -225,6 +228,22 @@ final class AWD_Lead_Signal_GAds {
 			} elseif ( 'textarea' === $type && ! $did_textarea ) {
 				$entry[ $fid ] = $message;
 				$did_textarea  = true;
+			} elseif ( in_array( $type, array( 'checkbox', 'radio', 'select' ), true ) && is_array( $field->choices ) && $other ) {
+				// Match answers to the field's choices, e.g. "Kids" to the "I'm inquiring for" checkbox.
+				foreach ( $field->choices as $i => $choice ) {
+					$text  = trim( (string) rgar( $choice, 'text' ) );
+					$value = (string) rgar( $choice, 'value' );
+					foreach ( $other as $a ) {
+						if ( '' === $text || ! self::answer_matches( $a[1], $text ) ) {
+							continue;
+						}
+						if ( 'checkbox' === $type && is_array( $field->inputs ) && isset( $field->inputs[ $i ] ) ) {
+							$entry[ (string) $field->inputs[ $i ]['id'] ] = $value;
+						} elseif ( 'checkbox' !== $type && ! isset( $entry[ $fid ] ) ) {
+							$entry[ $fid ] = $value;
+						}
+					}
+				}
 			} elseif ( in_array( $type, array( 'text', 'hidden' ), true ) && preg_match( '/^date$/i', trim( (string) $field->label ) ) ) {
 				$entry[ $fid ] = wp_date( 'Y-m-d' );
 			} elseif ( in_array( $type, array( 'text', 'hidden' ), true ) && preg_match( '/source/i', (string) $field->label ) ) {
@@ -232,6 +251,13 @@ final class AWD_Lead_Signal_GAds {
 			}
 		}
 		return $entry;
+	}
+
+	/** An answer matches a choice when it equals it or names it as a whole word ("Adults (18+)" matches "Adults"). */
+	private static function answer_matches( $answer, $choice ) {
+		$answer = strtolower( trim( $answer ) );
+		$choice = strtolower( $choice );
+		return $answer === $choice || (bool) preg_match( '/\\b' . preg_quote( $choice, '/' ) . '\\b/u', $answer );
 	}
 
 	/** Same order as a website submission: post-save filter (add-on feeds), notifications, after-submission. */
