@@ -487,6 +487,10 @@ final class AWD_Lead_Signal_Orders {
 		if ( 'email' === $channel ) {
 			return self::email_touch( $source, $campaign, $wc );
 		}
+		if ( 'organic_search' === $channel ) {
+			// 1.4.5 kept HubSpot's search keyword here ("Unknown keywords (SSL)"); only an engine is a source.
+			$source = self::search_engine( $source );
+		}
 		if ( '' !== $source ) {
 			return array( 'source' => $source );
 		}
@@ -521,6 +525,12 @@ final class AWD_Lead_Signal_Orders {
 	public static function known_source( $value ) {
 		$name = self::pretty_source( $value );
 		return in_array( $name, self::SOURCE_NAMES, true ) ? $name : '';
+	}
+
+	/** Search engine named in a value ("google", "www.bing.com"), or '' (a keyword such as "Unknown keywords (SSL)" names none). */
+	public static function search_engine( $value ) {
+		$name = self::known_source( $value );
+		return in_array( $name, array( 'Google', 'Bing', 'Yahoo', 'DuckDuckGo', 'Ecosia', 'Baidu', 'Yandex', 'Brave', 'Startpage', 'Qwant', 'AOL', 'Naver' ), true ) ? $name : '';
 	}
 
 	/** Undo "u2709ufe0f" left where a stored text lost its backslashes (emoji and symbols only). Pure function. */
@@ -1199,11 +1209,8 @@ final class AWD_Lead_Signal_Orders {
 	 */
 	private static function ask_hubspot( WC_Order $order ) {
 		$known = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
-		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && 3 === (int) ( $known['v'] ?? 0 ) ) ) {
+		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && ! self::ask_again( $known ) ) ) {
 			return true; // Our own data, or already asked.
-		}
-		if ( is_array( $known ) && 2 === (int) ( $known['v'] ?? 0 ) && 'email' !== ( $known['c'] ?? '' ) && 'email' !== ( $known['c2'] ?? '' ) ) {
-			return true; // 1.4.4 answers stand, except email ones, which lacked the campaign.
 		}
 		if ( 'admin' === $order->get_created_via() || 'admin' === (string) $order->get_meta( self::WC_PREFIX . 'source_type' ) ) {
 			return true;
@@ -1220,7 +1227,7 @@ final class AWD_Lead_Signal_Orders {
 		$result  = is_array( $contact ) ? AWD_Lead_Signal_HubSpot::result( $contact, $created ? $created->getTimestamp() : time() ) : null;
 		$value   = wp_json_encode(
 			array(
-				'v'  => 3,
+				'v'  => 4,
 				'c'  => $result['c'] ?? '',
 				's'  => $result['s'] ?? '',
 				'm'  => $result['m'] ?? '',
@@ -1235,6 +1242,32 @@ final class AWD_Lead_Signal_Orders {
 		// The loaded order must see it too, so its Medium is worked out from HubSpot.
 		$order->add_meta_data( self::META_HUBSPOT, $value, true );
 		return true;
+	}
+
+	/**
+	 * Whether a stored HubSpot answer should be asked again: answers before 1.4.4 had no version,
+	 * 1.4.4 email answers lacked the campaign, and 1.4.4 and 1.4.5 organic search answers
+	 * kept the search keyword in place of the search engine.
+	 */
+	public static function ask_again( array $known ) {
+		$v = (int) ( $known['v'] ?? 0 );
+		if ( $v >= 4 ) {
+			return false;
+		}
+		if ( $v < 2 ) {
+			return true;
+		}
+		foreach ( array( '' , '2' ) as $n ) {
+			$c = (string) ( $known[ 'c' . $n ] ?? '' );
+			$s = (string) ( $known[ 's' . $n ] ?? '' );
+			if ( 2 === $v && 'email' === $c ) {
+				return true;
+			}
+			if ( 'organic_search' === $c && '' !== $s && '' === self::search_engine( $s ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Chosen Medium from the list URL, or ''. */

@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.5
+Stable tag: 1.4.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,9 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.6 =
+* Organic search orders from HubSpot name the search engine (Google), not the search keyword ("Unknown keywords (SSL)"). Those HubSpot answers are asked again to get the engine.
 
 = 1.4.5 =
 * New Sales by channel tab on the Lead Signal page: paid orders and revenue by Medium and Source for any date range (today, last week, month to date, last month, quarter, year, all time or custom dates), compared with the previous period or the previous year, and month by month side by side for longer ranges. It reads the Medium and Source stored on each order, so long ranges load quickly.
