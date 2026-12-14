@@ -28,7 +28,7 @@
  *   click (Microsoft Ads, paid social, tagged ads) or an email still does.
  *
  * No dataLayer events or tags are added, so this never counts a purchase twice
- * next to GTM4WP, EngageBay, Site Kit or another plugin that sends purchases.
+ * next to GTM4WP, Conversion Bridge, Site Kit or another plugin that sends purchases.
  *
  * Order meta (HPOS compatible):
  *   _awd_channel       Channel key, see channels(). Shown as "Medium: Source", see name().

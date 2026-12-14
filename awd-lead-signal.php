@@ -3,8 +3,8 @@
  * Plugin Name:       AWD Lead Signal
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
- * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, lets the client mark a lead as a closed sale with its value and date for AWD Ads, and flags common junk submissions as spam. On WooCommerce stores, records the channel of each order (Google Ads, organic search, social, email, referral, direct...) with a monthly report by channel.
- * Version:           1.4.8
+ * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons.
+ * Version:           1.4.9
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -36,7 +36,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.8' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.9' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
