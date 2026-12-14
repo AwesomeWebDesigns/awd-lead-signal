@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.4
+Stable tag: 1.4.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,13 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.5 =
+* New Sales by channel tab on the Lead Signal page: paid orders and revenue by Medium and Source for any date range (today, last week, month to date, last month, quarter, year, all time or custom dates), compared with the previous period or the previous year, and month by month side by side for longer ranges. It reads the Medium and Source stored on each order, so long ranges load quickly.
+* Email sources from HubSpot name the tool that sent the email (ActiveCampaign, AutomateWoo...), not the campaign. The tool comes from the campaign's own orders on the site, or from the tool the site sends email with most. The campaign shows in the order box.
+* A renewal paid from an email or an ad shows that visit as its second attribution.
+* Emoji in stored names no longer turn into codes like "ud83c".
+* HubSpot answers from 1.4.4 that mention email are asked again, to get the campaign.
 
 = 1.4.4 =
 * First attribution wins: an order's channel is now where the buyer first came from (our first visit, HubSpot's original source, or a Google Ads click before WooCommerce's last visit). A later, different source shows under it as "Second attribution" in the orders list and the order box.
