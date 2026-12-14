@@ -223,7 +223,59 @@ final class AWD_Lead_Signal_Orders {
 			'medium'  => self::label( $channel ),
 			'source'  => self::source_for( $channel, $a['first']['t'] ),
 			'second'  => $a['second'] ? self::name( $a['second']['c'], $a['second']['t'] ) : '',
+			'landing' => 'direct' === $channel ? self::landing_page( $order ) : '',
 		);
+	}
+
+	/** What follows the Medium in reports: the source, or for Direct the page the buyer landed on. */
+	public static function source_label( array $d ) {
+		if ( '' !== (string) ( $d['source'] ?? '' ) ) {
+			return (string) $d['source'];
+		}
+		return '' !== (string) ( $d['landing'] ?? '' ) ? 'Landed on ' . $d['landing'] : '';
+	}
+
+	/**
+	 * First page the buyer landed on: Lead Signal's first visit, WooCommerce's session entry,
+	 * or the first page HubSpot saw. A renewal takes its first order's page.
+	 *
+	 * @param WC_Order $order       Order.
+	 * @param bool     $use_hubspot Also use HubSpot's first page.
+	 * @return string Path such as "/my-account/", or ''.
+	 */
+	public static function landing_page( WC_Order $order, $use_hubspot = true, $depth = 0 ) {
+		$parent = $depth < 2 && '' === (string) $order->get_meta( self::META_CHANNEL ) ? self::renewal_parent( $order ) : null;
+		if ( $parent ) {
+			return self::landing_page( $parent, $use_hubspot, $depth + 1 );
+		}
+		foreach ( array( self::META_FIRST, self::META_TOUCH ) as $key ) {
+			$t = json_decode( (string) $order->get_meta( $key ), true );
+			if ( is_array( $t ) && ! empty( $t['lp'] ) ) {
+				return self::clean_path( (string) $t['lp'] );
+			}
+		}
+		$entry = self::touch_from_url( (string) $order->get_meta( self::WC_PREFIX . 'session_entry' ) );
+		if ( ! empty( $entry['lp'] ) ) {
+			return self::clean_path( $entry['lp'] );
+		}
+		if ( $use_hubspot ) {
+			$hs = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
+			if ( is_array( $hs ) && ! empty( $hs['u'] ) ) {
+				return self::clean_path( (string) $hs['u'] );
+			}
+		}
+		return '';
+	}
+
+	/** A landing page as a short path: no query, no host, at most 100 characters. */
+	public static function clean_path( $value ) {
+		$value = trim( (string) $value );
+		if ( '' === $value ) {
+			return '';
+		}
+		$path = preg_match( '#^[a-z][a-z0-9+.\-]*://#i', $value ) ? (string) parse_url( $value, PHP_URL_PATH ) : (string) strtok( $value, '?#' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$path = '/' . ltrim( rawurldecode( $path ), '/' );
+		return substr( strtolower( $path ), 0, 100 );
 	}
 
 	public static function init() {
@@ -960,7 +1012,7 @@ final class AWD_Lead_Signal_Orders {
 			'Campaign'     => $touch['campaign'] ?? '',
 			'Keyword'      => $touch['term'] ?? '',
 			'Referrer'     => $touch['ref'] ?? '',
-			'Landing page' => $touch['lp'] ?? '',
+			'Landing page' => '' !== (string) ( $touch['lp'] ?? '' ) ? $touch['lp'] : self::landing_page( $order ),
 			'Click ID'     => $touch['click'] ?? '',
 			'Visit'        => ! empty( $touch['ts'] ) ? wp_date( 'Y-m-d H:i', (int) $touch['ts'] ) : '',
 		);
@@ -1015,10 +1067,14 @@ final class AWD_Lead_Signal_Orders {
 			$order = $order_or_id instanceof WC_Order ? $order_or_id : wc_get_order( $order_or_id );
 			if ( $order ) {
 				$d = self::describe( $order );
-				if ( (string) $order->get_meta( self::META_MEDIUM ) !== self::medium_key( $d['channel'] ) || (string) $order->get_meta( self::META_SOURCE ) !== $d['source'] ) {
-					self::store_medium( $order, $d['channel'], false, $d['source'] );
+				$label = self::source_label( $d );
+				if ( (string) $order->get_meta( self::META_MEDIUM ) !== self::medium_key( $d['channel'] ) || (string) $order->get_meta( self::META_SOURCE ) !== $label ) {
+					self::store_medium( $order, $d['channel'], false, $label );
 				}
 				echo esc_html( $d['medium'] . ( '' !== $d['source'] ? ': ' . $d['source'] : '' ) );
+				if ( '' !== $d['landing'] ) {
+					echo '<br><small style="color:#646970">' . esc_html( 'Landed on ' . $d['landing'] ) . '</small>';
+				}
 				if ( '' !== $d['second'] ) {
 					echo '<br><small style="color:#646970">' . esc_html( 'Second attribution: ' . $d['second'] ) . '</small>';
 				}
@@ -1051,7 +1107,7 @@ final class AWD_Lead_Signal_Orders {
 		if ( null === $channel || null === $source ) {
 			$d       = self::describe( $order );
 			$channel = null === $channel ? $d['channel'] : $channel;
-			$source  = null === $source ? $d['source'] : $source;
+			$source  = null === $source ? self::source_label( $d ) : $source;
 		}
 		$values = array(
 			self::META_MEDIUM => self::medium_key( $channel ),
@@ -1209,7 +1265,7 @@ final class AWD_Lead_Signal_Orders {
 	 */
 	private static function ask_hubspot( WC_Order $order ) {
 		$known = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
-		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && ! self::ask_again( $known ) ) ) {
+		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && ! self::ask_again( $known, '' === self::landing_page( $order, false ) ) ) ) {
 			return true; // Our own data, or already asked.
 		}
 		if ( 'admin' === $order->get_created_via() || 'admin' === (string) $order->get_meta( self::WC_PREFIX . 'source_type' ) ) {
@@ -1227,13 +1283,14 @@ final class AWD_Lead_Signal_Orders {
 		$result  = is_array( $contact ) ? AWD_Lead_Signal_HubSpot::result( $contact, $created ? $created->getTimestamp() : time() ) : null;
 		$value   = wp_json_encode(
 			array(
-				'v'  => 4,
+				'v'  => 5,
 				'c'  => $result['c'] ?? '',
 				's'  => $result['s'] ?? '',
 				'm'  => $result['m'] ?? '',
 				'c2' => $result['c2'] ?? '',
 				's2' => $result['s2'] ?? '',
 				'm2' => $result['m2'] ?? '',
+				'u'  => is_array( $contact ) ? self::clean_path( (string) ( $contact['hs_analytics_first_url'] ?? '' ) ) : '',
 				't'  => time(),
 			),
 			JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -1249,9 +1306,16 @@ final class AWD_Lead_Signal_Orders {
 	 * 1.4.4 email answers lacked the campaign, and 1.4.4 and 1.4.5 organic search answers
 	 * kept the search keyword in place of the search engine.
 	 */
-	public static function ask_again( array $known ) {
+	public static function ask_again( array $known, $needs_landing = false ) {
 		$v = (int) ( $known['v'] ?? 0 );
-		if ( $v >= 4 ) {
+		if ( $v >= 5 ) {
+			return false;
+		}
+		// Before 1.4.7 HubSpot's first page was not kept; Direct orders with no other landing page need it.
+		if ( $needs_landing && ! array_key_exists( 'u', $known ) && in_array( 'direct', array( (string) ( $known['c'] ?? '' ), (string) ( $known['c2'] ?? '' ) ), true ) ) {
+			return true;
+		}
+		if ( 4 === $v ) {
 			return false;
 		}
 		if ( $v < 2 ) {
@@ -1380,7 +1444,7 @@ final class AWD_Lead_Signal_Orders {
 				$rows[ $channel ]['orders']++;
 				$rows[ $channel ]['revenue'] += $revenue;
 				$medium = $d['medium'];
-				$source = '' !== $d['source'] ? $d['source'] : '';
+				$source = self::source_label( $d );
 				if ( ! isset( $mediums[ $medium ] ) ) {
 					$mediums[ $medium ] = array(
 						'orders'  => 0,
@@ -1546,6 +1610,7 @@ final class AWD_Lead_Signal_Orders {
 				'channel'         => $d['channel'],
 				'medium'          => $d['medium'],
 				'source'          => $d['source'],
+				'landing_page'    => $d['landing'],
 				'conversion_time' => $paid->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:sP' ),
 				'value'           => round( (float) $order->get_total() - $refunded, 2 ),
 				'total'           => (float) $order->get_total(),

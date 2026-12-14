@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.6
+Stable tag: 1.4.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,9 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.4.7 =
+* Direct orders show the page the buyer first landed on ("Landed on /my-account/") in the Origin column and the order box, and the Sales by channel tab splits Direct by landing page. The page comes from Lead Signal's first visit, WooCommerce's session entry, or the first page HubSpot saw; HubSpot is asked again only for Direct orders with no other landing page.
 
 = 1.4.6 =
 * Organic search orders from HubSpot name the search engine (Google), not the search keyword ("Unknown keywords (SSL)"). Those HubSpot answers are asked again to get the engine.

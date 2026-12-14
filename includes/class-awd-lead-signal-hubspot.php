@@ -37,6 +37,7 @@ class AWD_Lead_Signal_HubSpot {
 	const PROPERTIES = array(
 		'hs_analytics_source', 'hs_analytics_source_data_1', 'hs_analytics_source_data_2',
 		'hs_latest_source', 'hs_latest_source_data_1', 'hs_latest_source_data_2', 'hs_latest_source_timestamp',
+		'hs_analytics_first_url',
 	);
 
 	public static function init() {

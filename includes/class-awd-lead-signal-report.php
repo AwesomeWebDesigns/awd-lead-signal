@@ -176,7 +176,7 @@ class AWD_Lead_Signal_Report {
 					$live++;
 					$d      = AWD_Lead_Signal_Orders::describe( $order );
 					$medium = AWD_Lead_Signal_Orders::medium_key( $d['channel'] );
-					$source = $d['source'];
+					$source = AWD_Lead_Signal_Orders::source_label( $d );
 					AWD_Lead_Signal_Orders::store_medium( $order, $d['channel'], false, $source );
 				} else {
 					$pending++;
