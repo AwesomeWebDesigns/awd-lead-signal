@@ -412,15 +412,21 @@ final class AWD_Lead_Signal_Orders {
 				$a           = self::attribution( $parent, $depth + 1 );
 				$a['via']    = 'renewal';
 				$a['parent'] = $parent;
+				// The visit that paid this renewal (an email reminder, an ad) is its second attribution.
+				$own = self::touch_from_woocommerce( $order );
+				$oc  = $own ? self::classify( $own ) : '';
+				if ( '' !== $oc && ! in_array( $oc, array( 'direct', 'unknown', $a['first']['c'] ), true ) ) {
+					$a['second'] = array( 'c' => $oc, 't' => $own );
+				}
 				return $a;
 			}
 			$wc = self::touch_from_woocommerce( $order );
 			$hs = self::hubspot_result( $order );
 			if ( $hs ) {
 				$via     = 'hubspot';
-				$steps[] = array( 'c' => $hs['c'], 't' => self::hubspot_touch( $hs['c'], (string) ( $hs['s'] ?? '' ), $wc ) );
+				$steps[] = array( 'c' => $hs['c'], 't' => self::hubspot_touch( $hs['c'], (string) ( $hs['s'] ?? '' ), $wc, (string) ( $hs['m'] ?? '' ) ) );
 				if ( ! empty( $hs['c2'] ) && isset( self::channels()[ $hs['c2'] ] ) ) {
-					$steps[] = array( 'c' => $hs['c2'], 't' => self::hubspot_touch( $hs['c2'], (string) ( $hs['s2'] ?? '' ), $wc ) );
+					$steps[] = array( 'c' => $hs['c2'], 't' => self::hubspot_touch( $hs['c2'], (string) ( $hs['s2'] ?? '' ), $wc, (string) ( $hs['m2'] ?? '' ) ) );
 				}
 			} elseif ( $wc ) {
 				$via     = 'woocommerce';
@@ -476,11 +482,105 @@ final class AWD_Lead_Signal_Orders {
 	}
 
 	/** Touch for a HubSpot source: its name, or WooCommerce's details when both agree on the channel. */
-	private static function hubspot_touch( $channel, $source, array $wc ) {
+	private static function hubspot_touch( $channel, $source, array $wc, $campaign = '' ) {
+		if ( 'email' === $channel ) {
+			return self::email_touch( $source, $campaign, $wc );
+		}
 		if ( '' !== $source ) {
 			return array( 'source' => $source );
 		}
 		return ( $wc && self::classify( $wc ) === $channel ) ? $wc : array();
+	}
+
+	/**
+	 * Touch for an email visit HubSpot reported. HubSpot names the email campaign,
+	 * not the tool that sent it, so the tool comes from the name itself when it says,
+	 * from this order's own email visit, from other orders of the same campaign,
+	 * or from the tool that sends this site's emails most often.
+	 */
+	private static function email_touch( $source, $campaign, array $wc ) {
+		$source   = trim( (string) $source );
+		$campaign = trim( (string) $campaign );
+		if ( '' !== $source && '' === self::known_source( $source ) && '' === $campaign ) {
+			$campaign = $source; // 1.4.4 kept the campaign name as the source.
+			$source   = '';
+		}
+		$campaign = self::fix_escapes( $campaign );
+		if ( $wc && 'email' === self::classify( $wc ) && ! empty( $wc['source'] ) ) {
+			return $wc;
+		}
+		$tool = '' !== $source ? $source : self::known_source( $campaign );
+		if ( '' === $tool ) {
+			$tool = self::email_tool( $campaign );
+		}
+		return array_filter( array( 'source' => $tool, 'medium' => 'email', 'campaign' => $campaign ) );
+	}
+
+	/** Our name for a value when it names a known place or tool, or ''. */
+	public static function known_source( $value ) {
+		$name = self::pretty_source( $value );
+		return in_array( $name, self::SOURCE_NAMES, true ) ? $name : '';
+	}
+
+	/** Undo "u2709ufe0f" left where a stored text lost its backslashes (emoji and symbols only). Pure function. */
+	public static function fix_escapes( $text ) {
+		return (string) preg_replace_callback(
+			'/u(d[89ab][0-9a-f]{2})u(d[c-f][0-9a-f]{2})|u([2-9a-f][0-9a-f]{3})(?![0-9a-tv-z])|u(fe0f|200d)/i',
+			function ( $m ) {
+				$hex = '' !== $m[1] ? '\u' . $m[1] . '\u' . $m[2] : '\u' . ( '' !== ( $m[3] ?? '' ) ? $m[3] : $m[4] );
+				$out = json_decode( '"' . $hex . '"' );
+				return is_string( $out ) ? $out : $m[0];
+			},
+			$text
+		);
+	}
+
+	/**
+	 * The tool that sent an email campaign, from the UTM tags WooCommerce saved on this site's orders:
+	 * the source most used with that campaign, else the source most used with medium email. Cached for a day.
+	 */
+	public static function email_tool( $campaign ) {
+		static $memo = array();
+		$key = strtolower( trim( (string) $campaign ) );
+		if ( isset( $memo[ $key ] ) ) {
+			return $memo[ $key ];
+		}
+		$cache = 'awd_ls_email_tool_' . md5( $key );
+		$found = get_transient( $cache );
+		if ( false === $found ) {
+			$found = '';
+			foreach ( array_filter( array( '' !== $key ? $key : null, '' ) , 'is_string' ) as $match ) {
+				$found = self::most_used_email_source( $match );
+				if ( '' !== $found ) {
+					break;
+				}
+			}
+			set_transient( $cache, $found, DAY_IN_SECONDS );
+		}
+		$memo[ $key ] = self::known_source( $found ) ? self::known_source( $found ) : (string) $found;
+		return $memo[ $key ];
+	}
+
+	/** Most used utm_source among this site's email orders, of one campaign when given. */
+	private static function most_used_email_source( $campaign ) {
+		global $wpdb;
+		$src = self::WC_PREFIX . 'utm_source';
+		if ( '' !== $campaign ) {
+			$by  = self::WC_PREFIX . 'utm_campaign';
+			$val = $campaign;
+		} else {
+			$by  = self::WC_PREFIX . 'utm_medium';
+			$val = 'email';
+		}
+		if ( self::hpos() ) {
+			$table = $wpdb->prefix . 'wc_orders_meta';
+			$sql   = "SELECT s.meta_value AS v, COUNT(*) AS n FROM {$table} s JOIN {$table} b ON b.order_id = s.order_id AND b.meta_key = %s AND LOWER(b.meta_value) = %s WHERE s.meta_key = %s AND s.meta_value <> '' GROUP BY s.meta_value ORDER BY n DESC LIMIT 1";
+		} else {
+			$table = $wpdb->postmeta;
+			$sql   = "SELECT s.meta_value AS v, COUNT(*) AS n FROM {$table} s JOIN {$table} b ON b.post_id = s.post_id AND b.meta_key = %s AND LOWER(b.meta_value) = %s WHERE s.meta_key = %s AND s.meta_value <> '' GROUP BY s.meta_value ORDER BY n DESC LIMIT 1";
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( $sql, $by, $val, $src ) ); // phpcs:ignore WordPress.DB
+		return $row ? (string) $row->v : '';
 	}
 
 	/** The order's channel: its first attribution. */
@@ -965,7 +1065,7 @@ final class AWD_Lead_Signal_Orders {
 			}
 		} else {
 			foreach ( $values as $key => $value ) {
-				update_post_meta( $id, $key, $value );
+				update_post_meta( $id, $key, wp_slash( $value ) ); // update_post_meta strips one level of backslashes.
 			}
 		}
 		// Drop the cached copy so the next read sees the new meta.
@@ -1090,8 +1190,11 @@ final class AWD_Lead_Signal_Orders {
 	 */
 	private static function ask_hubspot( WC_Order $order ) {
 		$known = json_decode( (string) $order->get_meta( self::META_HUBSPOT ), true );
-		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && 2 === (int) ( $known['v'] ?? 0 ) ) ) {
-			return true; // Our own data, or already asked (1.4.3 answers without a version are asked again).
+		if ( '' !== (string) $order->get_meta( self::META_CHANNEL ) || ( is_array( $known ) && 3 === (int) ( $known['v'] ?? 0 ) ) ) {
+			return true; // Our own data, or already asked.
+		}
+		if ( is_array( $known ) && 2 === (int) ( $known['v'] ?? 0 ) && 'email' !== ( $known['c'] ?? '' ) && 'email' !== ( $known['c2'] ?? '' ) ) {
+			return true; // 1.4.4 answers stand, except email ones, which lacked the campaign.
 		}
 		if ( 'admin' === $order->get_created_via() || 'admin' === (string) $order->get_meta( self::WC_PREFIX . 'source_type' ) ) {
 			return true;
@@ -1108,13 +1211,16 @@ final class AWD_Lead_Signal_Orders {
 		$result  = is_array( $contact ) ? AWD_Lead_Signal_HubSpot::result( $contact, $created ? $created->getTimestamp() : time() ) : null;
 		$value   = wp_json_encode(
 			array(
-				'v'  => 2,
+				'v'  => 3,
 				'c'  => $result['c'] ?? '',
 				's'  => $result['s'] ?? '',
+				'm'  => $result['m'] ?? '',
 				'c2' => $result['c2'] ?? '',
 				's2' => $result['s2'] ?? '',
+				'm2' => $result['m2'] ?? '',
 				't'  => time(),
-			)
+			),
+			JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
 		);
 		self::write_meta( $order, array( self::META_HUBSPOT => $value ) );
 		// The loaded order must see it too, so its Medium is worked out from HubSpot.

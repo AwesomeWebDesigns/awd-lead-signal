@@ -78,6 +78,7 @@ class AWD_Lead_Signal_HubSpot {
 		if ( $later && $later['c'] !== $first['c'] ) {
 			$first['c2'] = $later['c'];
 			$first['s2'] = $later['s'];
+			$first['m2'] = $later['m'];
 		}
 		return $first;
 	}
@@ -94,14 +95,20 @@ class AWD_Lead_Signal_HubSpot {
 		if ( 'google_ads' === $channel && preg_match( '/bing|microsoft|msclkid/i', $d1 . ' ' . $d2 ) ) {
 			$channel = 'microsoft_ads';
 		}
-		$source = '';
-		if ( in_array( $channel, array( 'organic_search', 'paid_social', 'organic_social', 'referral', 'ai', 'other_campaign', 'email' ), true ) ) {
+		$source   = '';
+		$campaign = '';
+		if ( in_array( $channel, array( 'organic_search', 'paid_social', 'organic_social', 'referral', 'ai', 'other_campaign' ), true ) ) {
 			$source = $d1;
 		}
-		if ( 'email' === $channel && '' === $source ) {
-			$source = 'HubSpot';
+		if ( 'email' === $channel ) {
+			// HubSpot names the email campaign here, not the tool that sent it.
+			$campaign = $d1;
+			$source   = AWD_Lead_Signal_Orders::known_source( $d2 );
+			if ( '' === $source ) {
+				$source = AWD_Lead_Signal_Orders::known_source( $d1 );
+			}
 		}
-		return array( 'c' => $channel, 's' => $source );
+		return array( 'c' => $channel, 's' => $source, 'm' => $campaign );
 	}
 
 	/** HubSpot dates come as ISO 8601 or as milliseconds. */
