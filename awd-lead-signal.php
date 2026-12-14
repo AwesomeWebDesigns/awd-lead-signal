@@ -3,8 +3,8 @@
  * Plugin Name:       AWD Lead Signal
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
- * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, lets the client mark a lead as a closed sale with its value and date for AWD Ads, and flags common junk submissions as spam.
- * Version:           1.3.0
+ * Description:       Sends a "lead_valid" dataLayer event to Google Tag Manager only for Gravity Forms entries that are not spam, with hashed email/phone for Google Ads Enhanced Conversions. Captures GCLID/GBRAID/WBRAID on entries for offline conversion imports, lets the client mark a lead as a closed sale with its value and date for AWD Ads, and flags common junk submissions as spam. On WooCommerce stores, records the channel of each order (Google Ads, organic search, social, email, referral, direct...) with a monthly report by channel.
+ * Version:           1.4.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -27,13 +27,15 @@
  *   define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );         // turn off update checks
  *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales
  *   define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );           // sales come from the CRM (e.g. Pipedrive), not from entries
+ *   define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );             // WooCommerce: let AWD Ads upload paid orders to Google Ads
  *
  * Closed sales for AWD Ads: see includes/class-awd-lead-signal-sales.php.
+ * WooCommerce order channels: see includes/class-awd-lead-signal-orders.php.
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.3.0' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.4.0' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -43,6 +45,9 @@ AWD_Lead_Signal_Updater::init();
 
 // Closed sales for AWD Ads (box on the entry page and REST endpoint).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-sales.php';
+
+// Channel of each WooCommerce order (only runs when WooCommerce is active).
+require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-orders.php';
 
 // Lead Signal page under the shared AWD Digital admin menu.
 if ( is_admin() ) {
@@ -65,7 +70,6 @@ final class AWD_Lead_Signal {
 		add_filter( 'gform_confirmation', array( __CLASS__, 'confirmation' ), 50, 4 );
 		add_action( 'template_redirect', array( __CLASS__, 'claim_token' ), 1 );
 		add_action( 'wp_head', array( __CLASS__, 'print_pending' ), 1 );
-		add_action( 'wp_footer', array( __CLASS__, 'print_click_capture' ), 99 );
 		add_action( 'gform_entry_created', array( __CLASS__, 'save_click_ids' ), 10, 2 );
 		add_filter( 'gform_entry_meta', array( __CLASS__, 'register_entry_meta' ), 10, 2 );
 		add_filter( 'gform_entry_is_spam', array( __CLASS__, 'junk_filter' ), 20, 3 );
@@ -181,12 +185,22 @@ final class AWD_Lead_Signal {
 			}
 		}
 
+		return self::hash_contact( $email, $phone );
+	}
+
+	/**
+	 * SHA-256 of an email and a phone number, normalized the way Google asks.
+	 * Also used for WooCommerce billing details.
+	 *
+	 * @return array sha256_email_address and sha256_phone_number, when present.
+	 */
+	public static function hash_contact( $email, $phone ) {
 		$out   = array();
-		$email = self::normalize_email( $email );
+		$email = self::normalize_email( (string) $email );
 		if ( '' !== $email ) {
 			$out['sha256_email_address'] = hash( 'sha256', $email );
 		}
-		$phone = self::normalize_phone( $phone );
+		$phone = self::normalize_phone( (string) $phone );
 		if ( '' !== $phone ) {
 			$out['sha256_phone_number'] = hash( 'sha256', $phone );
 		}
@@ -335,8 +349,25 @@ final class AWD_Lead_Signal {
 }
 
 add_action( 'plugins_loaded', function () {
-	if ( class_exists( 'GFForms' ) ) {
+	$forms = class_exists( 'GFForms' );
+	$shop  = class_exists( 'WooCommerce' );
+	if ( $forms || $shop ) {
+		// Google Ads click IDs, for form leads and for orders alike.
+		add_action( 'wp_footer', array( 'AWD_Lead_Signal', 'print_click_capture' ), 99 );
+	}
+	if ( $forms ) {
 		AWD_Lead_Signal::init();
 		AWD_Lead_Signal_Sales::init();
 	}
+	if ( $shop ) {
+		AWD_Lead_Signal_Orders::init();
+	}
 }, 20 );
+
+// Works with WooCommerce's order tables (HPOS) and the checkout block.
+add_action( 'before_woocommerce_init', function () {
+	if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', AWD_LEAD_SIGNAL_FILE, true );
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', AWD_LEAD_SIGNAL_FILE, true );
+	}
+} );
