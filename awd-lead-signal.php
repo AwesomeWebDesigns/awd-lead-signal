@@ -3,8 +3,8 @@
  * Plugin Name:       AWD Lead Signal
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
- * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons, saves Google Ads lead form leads as Gravity Forms entries so the usual emails and feeds run, and can send subscription renewals to GA4.
- * Version:           1.6.0
+ * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons, saves Google Ads lead form leads as Gravity Forms entries so the usual emails and feeds run, and can send paid orders or subscription renewals to GA4.
+ * Version:           1.7.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -31,6 +31,7 @@
  *   define( 'AWD_LEAD_SIGNAL_HUBSPOT_TOKEN', 'pat-...' );      // WooCommerce: HubSpot source for older orders (or save it on the Lead Signal page)
  *   define( 'AWD_LEAD_SIGNAL_GA4_ID', 'G-XXXXXXXXXX' );        // WooCommerce Subscriptions: send paid renewals to GA4 (with the secret below,
  *   define( 'AWD_LEAD_SIGNAL_GA4_SECRET', '...' );             // or save both on the Lead Signal page; off by default)
+ *   define( 'AWD_LEAD_SIGNAL_GA4_MODE', 'purchases' );         // send every paid order to GA4 as a purchase (default: only renewals)
  *
  * Closed sales for AWD Ads: see includes/class-awd-lead-signal-sales.php.
  * WooCommerce order channels: see includes/class-awd-lead-signal-orders.php.
@@ -38,7 +39,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.6.0' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.7.0' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -59,7 +60,7 @@ require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-orders.php';
 // HubSpot source for older orders (optional, needs a private app token).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-hubspot.php';
 
-// Subscription renewals to GA4 (optional, needs a GA4 measurement ID and API secret).
+// Paid orders or subscription renewals to GA4 (optional, needs a GA4 measurement ID and API secret).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-ga4.php';
 
 // Google Ads lead form webhook (saves leads from the external Google Ads form as Gravity Forms entries).

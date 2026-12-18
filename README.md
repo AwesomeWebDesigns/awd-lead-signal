@@ -50,7 +50,14 @@ For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
 - `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them. Such an order also has `adjustment`: `type` (`retraction` for a full refund or a paid order cancelled, `restatement` for a part refund), `refunded`, `remaining_value` (0 for a retraction), `adjusted_at` (UTC time of the latest refund) and `refunds` (each `refund_id`, `amount`, `time`). A refund, or deleting one, marks its order as changed, so it shows up in the next `since` read. AWD Ads sends the adjustment to Google Ads for the same conversion (`order_id`).
 - **Off by default.** It lists orders only once "Paid orders to Google Ads" is turned on under AWD Ads connection on the Lead Signal page (or with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, which wins over the page), because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
 
-## Subscription renewals in GA4
+## Orders in GA4
+
+Lead Signal can send paid orders to GA4 from the server, through the Measurement Protocol. Choose on the Lead Signal page (or with `AWD_LEAD_SIGNAL_GA4_MODE`):
+
+- **Every paid order as a GA4 `purchase`** (`purchases`): first purchases and renewals, with `value` (total less refunds), `currency`, `transaction_id` (the order number, as WooCommerce's own GA4 tags use, so GA4 drops a duplicate), `items` and the Lead Signal medium and source. A first purchase carries the `_ga` client ID and the `_ga_<stream>` session ID saved at checkout, so GA4 credits the visit's source (Google Ads included). Import the GA4 `purchase` into Google Ads as the purchase conversion. Use it only where AWD Ads does not upload orders and no other tag sends a GA4 purchase; the box warns about both. Orders made in wp-admin are not sent.
+- **Only subscription renewals** (`renewals`, the default), as below.
+
+### Only subscription renewals
 
 GA4 only sees purchases made on the site. WooCommerce Subscriptions renewals are charged on a schedule, with no visit, so GA4 never counts them. When this is on, each paid renewal is sent to GA4 through the Measurement Protocol as a `subscription_renewal` event:
 
