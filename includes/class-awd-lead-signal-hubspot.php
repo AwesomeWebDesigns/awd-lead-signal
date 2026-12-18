@@ -224,7 +224,7 @@ class AWD_Lead_Signal_HubSpot {
 				}
 			}
 		}
-		wp_safe_redirect( add_query_arg( array( 'page' => AWD_Lead_Signal_Admin::SLUG, 'awd_hubspot' => $result ), admin_url( 'admin.php' ) ) . '#awd-hubspot' );
+		wp_safe_redirect( add_query_arg( 'awd_hubspot', $result, AWD_Lead_Signal_Admin::url( 'integrations', 'hubspot' ) ) . '#awd-hubspot' );
 		exit;
 	}
 

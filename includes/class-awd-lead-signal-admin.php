@@ -2,8 +2,9 @@
 /**
  * Lead Signal page under AWD Digital in the admin menu.
  *
- * Read-only status: which Gravity Forms fire lead_valid, junk filter settings,
- * entries the junk filter caught recently, closed sales for AWD Ads, and the GTM setup.
+ * Tabs: Status (settings summary, forms and junk filter counts), Integrations
+ * (one section per integration: Google Tag Manager, Google Analytics, Google
+ * Ads and AWD Ads, HubSpot, other tracking) and Sales by channel.
  *
  * @package AWD_Lead_Signal
  */
@@ -28,6 +29,50 @@ class AWD_Lead_Signal_Admin {
 		if ( isset( $_POST['awd_gads_nonce'] ) && class_exists( 'AWD_Lead_Signal_GAds' ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			AWD_Lead_Signal_GAds::save_settings();
 		}
+	}
+
+	/** Address of a tab, and of a section inside the Integrations tab, on the Lead Signal page. */
+	public static function url( $tab = 'status', $section = '' ) {
+		$args = array( 'page' => self::SLUG );
+		if ( 'status' !== $tab ) {
+			$args['tab'] = $tab;
+		}
+		if ( '' !== $section ) {
+			$args['section'] = $section;
+		}
+		return add_query_arg( $args, admin_url( 'admin.php' ) );
+	}
+
+	/**
+	 * The integrations on this site, each with a one-line status, in the
+	 * order they show in the Integrations tab.
+	 *
+	 * @return array key => array( name, status )
+	 */
+	public static function integrations( $shop, $gf_active, $ads_key, $others ) {
+		$list        = array();
+		$list['gtm'] = array( 'Google Tag Manager', $gf_active ? 'Sends lead_valid for real Gravity Forms leads' : 'Off (Gravity Forms is not active)' );
+		if ( $shop ) {
+			$list['ga4'] = array(
+				'Google Analytics (GA4)',
+				AWD_Lead_Signal_GA4::enabled() ? ( 'purchases' === AWD_Lead_Signal_GA4::mode() ? 'On: every paid order as a purchase' : 'On: only subscription renewals' ) : 'Off',
+			);
+		}
+		$ads = array();
+		$ads[] = $ads_key ? 'AWD Ads key set' : 'No AWD Ads key';
+		if ( $shop ) {
+			$ads[] = AWD_Lead_Signal_Orders::uploads_enabled() ? 'paid order uploads on' : 'paid order uploads off';
+		}
+		if ( $gf_active && class_exists( 'AWD_Lead_Signal_GAds' ) ) {
+			$g     = AWD_Lead_Signal_GAds::settings();
+			$ads[] = ! empty( $g['form_id'] ) ? 'lead form saves to form ' . (int) $g['form_id'] : 'lead form off';
+		}
+		$list['google-ads'] = array( 'Google Ads and AWD Ads', ucfirst( implode( ', ', $ads ) ) );
+		if ( $shop ) {
+			$list['hubspot'] = array( 'HubSpot', AWD_Lead_Signal_HubSpot::enabled() ? 'Connected (source for older orders)' : 'Off' );
+		}
+		$list['other'] = array( 'Other tracking on this site', $others ? count( $others ) . ' found' : 'None found' );
+		return $list;
 	}
 
 	public static function action_link( $links ) {
@@ -119,15 +164,18 @@ class AWD_Lead_Signal_Admin {
 		<div class="wrap">
 			<h1>AWD Lead Signal <span style="font-size:13px;font-weight:400;color:#646970">v<?php echo esc_html( AWD_LEAD_SIGNAL_VERSION ); ?></span></h1>
 			<?php
-			$tab = $shop && isset( $_GET['tab'] ) && 'channels' === sanitize_key( wp_unslash( $_GET['tab'] ) ) ? 'channels' : 'status'; // phpcs:ignore WordPress.Security.NonceVerification
-			if ( $shop ) :
-				$base = admin_url( 'admin.php?page=' . self::SLUG );
-				?>
-				<nav class="nav-tab-wrapper" style="margin-bottom:16px">
-					<a href="<?php echo esc_url( $base ); ?>" class="nav-tab<?php echo 'status' === $tab ? ' nav-tab-active' : ''; ?>">Status</a>
-					<a href="<?php echo esc_url( add_query_arg( 'tab', 'channels', $base ) ); ?>" class="nav-tab<?php echo 'channels' === $tab ? ' nav-tab-active' : ''; ?>">Sales by channel</a>
-				</nav>
-			<?php endif; ?>
+			$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'status'; // phpcs:ignore WordPress.Security.NonceVerification
+			$tabs = array( 'status' => 'Status', 'integrations' => 'Integrations' );
+			if ( $shop ) {
+				$tabs['channels'] = 'Sales by channel';
+			}
+			$tab = isset( $tabs[ $tab ] ) ? $tab : 'status';
+			?>
+			<nav class="nav-tab-wrapper" style="margin-bottom:16px">
+				<?php foreach ( $tabs as $key => $label ) : ?>
+					<a href="<?php echo esc_url( self::url( $key ) ); ?>" class="nav-tab<?php echo $key === $tab ? ' nav-tab-active' : ''; ?>"><?php echo esc_html( $label ); ?></a>
+				<?php endforeach; ?>
+			</nav>
 			<?php if ( 'channels' === $tab ) : ?>
 				<?php AWD_Lead_Signal_Report::render(); ?>
 		</div>
@@ -135,53 +183,44 @@ class AWD_Lead_Signal_Admin {
 				return;
 			endif;
 			?>
-			<p>Sends a <code>lead_valid</code> event to Google Tag Manager only for Gravity Forms entries that are not spam, so Google Ads and GA4 count real leads only.</p>
 
-			<?php if ( ! $gf_active && ! $shop ) : ?>
-				<div class="notice notice-error inline"><p>Gravity Forms is not active, so no events are sent.</p></div>
-			<?php elseif ( ! $gf_active ) : ?>
-				<div class="notice notice-info inline"><p>Gravity Forms is not active, so no lead events are sent. WooCommerce order channels work on their own.</p></div>
-			<?php endif; ?>
-
-			<h2>Settings</h2>
-			<table class="widefat striped" style="max-width:900px">
-				<tbody>
-					<tr><td style="width:260px">Forms that fire lead_valid</td><td><?php echo $limited ? 'Only the forms set in AWD_LEAD_SIGNAL_FORMS' : 'All forms'; ?></td></tr>
-					<tr><td>Junk filter</td><td><?php echo $junk_on ? $yes . ' (links in name fields, invalid North American phone numbers, blocked email domains)' : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-					<tr><td>Blocked email domains</td><td><?php echo $blocked ? esc_html( implode( ', ', $blocked ) ) : 'None'; ?></td></tr>
-					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry)</td></tr>
-					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (create a key under AWD Ads connection below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-					<?php if ( $shop ) : ?>
-						<tr><td>HubSpot source for older orders</td><td><?php echo AWD_Lead_Signal_HubSpot::enabled() ? $yes : 'Off (add a token below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-						<tr><td>Orders sent to GA4</td><td><?php echo AWD_Lead_Signal_GA4::enabled() ? $yes . ( 'purchases' === AWD_Lead_Signal_GA4::mode() ? ' (every paid order as a purchase)' : ' (only subscription renewals)' ) : 'Off (off by default; turn it on below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; turn it on under AWD Ads connection below once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-					<?php endif; ?>
-					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-				</tbody>
-			</table>
-			<p class="description">The AWD Ads key, paid order uploads, HubSpot and GA4 are set further down this page. The rest is set in wp-config.php: see the plugin header or the README on GitHub.</p>
-
-			<?php if ( $gf_active ) : ?>
-				<h2>Forms</h2>
-				<table class="widefat striped" style="max-width:900px">
-					<thead><tr><th style="width:70px">ID</th><th>Form</th><th>Fires lead_valid</th><th>Caught by junk filter (30 days)</th></tr></thead>
+			<?php if ( 'integrations' === $tab ) : ?>
+				<?php
+				$sections = self::integrations( $shop, $gf_active, $ads_key, $others );
+				$section  = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+				$section  = isset( $sections[ $section ] ) ? $section : array_key_first( $sections );
+				?>
+				<table class="widefat striped" style="max-width:900px;margin-bottom:8px">
+					<thead><tr><th style="width:220px">Integration</th><th>Status</th></tr></thead>
 					<tbody>
-					<?php foreach ( $forms as $form ) : ?>
-						<tr>
-							<td><?php echo (int) $form['id']; ?></td>
-							<td><?php echo esc_html( $form['title'] ); ?></td>
-							<td><?php echo AWD_Lead_Signal::tracks_form( $form['id'] ) ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
-							<td><?php echo (int) ( $junk[ (int) $form['id'] ] ?? 0 ); ?></td>
+					<?php foreach ( $sections as $key => $info ) : ?>
+						<tr<?php echo $key === $section ? ' style="font-weight:600"' : ''; ?>>
+							<td><a href="<?php echo esc_url( self::url( 'integrations', $key ) ); ?>"><?php echo esc_html( $info[0] ); ?></a></td>
+							<td><?php echo esc_html( $info[1] ); ?></td>
 						</tr>
 					<?php endforeach; ?>
-					<?php if ( ! $forms ) : ?>
-						<tr><td colspan="4">No active forms.</td></tr>
-					<?php endif; ?>
 					</tbody>
 				</table>
-			<?php endif; ?>
+				<ul class="subsubsub" style="float:none;margin:8px 0 0">
+					<?php $i = 0; foreach ( $sections as $key => $info ) : ?>
+						<li><?php echo $i++ ? ' | ' : ''; ?><a href="<?php echo esc_url( self::url( 'integrations', $key ) ); ?>"<?php echo $key === $section ? ' class="current" aria-current="page"' : ''; ?>><?php echo esc_html( $info[0] ); ?></a></li>
+					<?php endforeach; ?>
+				</ul>
+				<hr style="margin:12px 0 4px">
 
+				<?php if ( 'gtm' === $section ) : ?>
+			<h2>Google Tag Manager setup</h2>
+			<ol>
+				<li>Trigger: Custom Event, event name <code>lead_valid</code>. To count only some forms, add a condition on <code>lead.form_id</code>.</li>
+				<li>Data Layer Variables: <code>lead.form_id</code>, <code>lead.form_title</code>, <code>lead.entry_id</code>, <code>lead.sha256_email_address</code>, <code>lead.sha256_phone_number</code>.</li>
+				<li>Google Ads conversion tag: Transaction ID = <code>{{DLV - lead.entry_id}}</code>, user-provided data = the two SHA-256 variables.</li>
+				<li>If GA4 gets a <code>form_submit</code> from this trigger, turn off "Form interactions" in GA4 Enhanced measurement, or GA4 counts each form twice.</li>
+			</ol>
+
+				<?php elseif ( 'ga4' === $section ) : ?>
+					<?php AWD_Lead_Signal_GA4::render(); ?>
+
+				<?php elseif ( 'google-ads' === $section ) : ?>
 			<h2>Closed sales for AWD Ads</h2>
 			<p>Open a lead in Forms &gt; Entries and use the <strong>Closed sale (AWD Ads)</strong> box to mark it as a sale with its value and date. AWD Ads reads only those sales and reports them to Google Ads, so campaigns learn which clicks became customers. No Google Ads account details are stored on this site.</p>
 			<table class="widefat striped" style="max-width:900px">
@@ -196,34 +235,12 @@ class AWD_Lead_Signal_Admin {
 
 			<?php AWD_Lead_Signal_Settings::render( $shop ); ?>
 
-			<?php
-			if ( $shop ) {
-				echo '<h2>WooCommerce orders by channel</h2><p>Orders and revenue by Medium and Source, for any date range and compared with an earlier period, are in the <a href="' . esc_url( add_query_arg( 'tab', 'channels', admin_url( 'admin.php?page=' . self::SLUG ) ) ) . '">Sales by channel</a> tab.</p>';
-				AWD_Lead_Signal_HubSpot::render();
-				AWD_Lead_Signal_GA4::render();
-			}
-			?>
-
-			<h2>Other tracking on this site</h2>
-			<p>Lead Signal sends one <code>lead_valid</code> event per real lead and nothing else. A lead is counted twice only when another tool also reports the same form or call to Google Ads or GA4.</p>
-			<?php if ( $others ) : ?>
-				<table class="widefat striped" style="max-width:900px">
-					<tbody>
-					<?php foreach ( $others as $info ) : ?>
-						<tr><td style="width:260px"><?php echo esc_html( $info[0] ); ?></td><td><?php echo esc_html( $info[1] ); ?></td></tr>
-					<?php endforeach; ?>
-					</tbody>
-				</table>
-			<?php else : ?>
-				<p>No other lead, call or form tracking plugin is active. Tracking added through Google Tag Manager or pasted scripts is not detected here.</p>
-			<?php endif; ?>
-
 			<?php if ( $gf_active && class_exists( 'AWD_Lead_Signal_GAds' ) ) : ?>
 				<?php $g = AWD_Lead_Signal_GAds::settings(); ?>
 				<h2 id="google-ads-lead-form">Google Ads lead form</h2>
 				<p>Leads from a Google Ads lead form are saved as entries in the form below. Its notifications and add-on feeds (ActiveCampaign and others) run as for a website lead, and each entry is marked &ldquo;<?php echo esc_html( AWD_Lead_Signal_GAds::SOURCE ); ?>&rdquo;.</p>
 				<?php settings_errors( 'awd_gads' ); ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin.php?page=' . self::SLUG . '#google-ads-lead-form' ) ); ?>">
+				<form method="post" action="<?php echo esc_url( self::url( 'integrations', 'google-ads' ) . '#google-ads-lead-form' ); ?>">
 					<?php wp_nonce_field( 'awd_gads_save', 'awd_gads_nonce' ); ?>
 					<table class="form-table" role="presentation" style="max-width:900px">
 						<tr>
@@ -272,13 +289,83 @@ class AWD_Lead_Signal_Admin {
 				</form>
 			<?php endif; ?>
 
-			<h2>Google Tag Manager setup</h2>
-			<ol>
-				<li>Trigger: Custom Event, event name <code>lead_valid</code>. To count only some forms, add a condition on <code>lead.form_id</code>.</li>
-				<li>Data Layer Variables: <code>lead.form_id</code>, <code>lead.form_title</code>, <code>lead.entry_id</code>, <code>lead.sha256_email_address</code>, <code>lead.sha256_phone_number</code>.</li>
-				<li>Google Ads conversion tag: Transaction ID = <code>{{DLV - lead.entry_id}}</code>, user-provided data = the two SHA-256 variables.</li>
-				<li>If GA4 gets a <code>form_submit</code> from this trigger, turn off "Form interactions" in GA4 Enhanced measurement, or GA4 counts each form twice.</li>
-			</ol>
+
+				<?php elseif ( 'hubspot' === $section ) : ?>
+					<?php AWD_Lead_Signal_HubSpot::render(); ?>
+
+				<?php else : ?>
+			<h2>Other tracking on this site</h2>
+			<p>Lead Signal sends one <code>lead_valid</code> event per real lead and nothing else. A lead is counted twice only when another tool also reports the same form or call to Google Ads or GA4.</p>
+			<?php if ( $others ) : ?>
+				<table class="widefat striped" style="max-width:900px">
+					<tbody>
+					<?php foreach ( $others as $info ) : ?>
+						<tr><td style="width:260px"><?php echo esc_html( $info[0] ); ?></td><td><?php echo esc_html( $info[1] ); ?></td></tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php else : ?>
+				<p>No other lead, call or form tracking plugin is active. Tracking added through Google Tag Manager or pasted scripts is not detected here.</p>
+			<?php endif; ?>
+
+
+				<?php endif; ?>
+			<?php else : ?>
+
+			<p>Sends a <code>lead_valid</code> event to Google Tag Manager only for Gravity Forms entries that are not spam, so Google Ads and GA4 count real leads only.</p>
+
+			<?php if ( ! $gf_active && ! $shop ) : ?>
+				<div class="notice notice-error inline"><p>Gravity Forms is not active, so no events are sent.</p></div>
+			<?php elseif ( ! $gf_active ) : ?>
+				<div class="notice notice-info inline"><p>Gravity Forms is not active, so no lead events are sent. WooCommerce order channels work on their own.</p></div>
+			<?php endif; ?>
+
+			<h2>Settings</h2>
+			<table class="widefat striped" style="max-width:900px">
+				<tbody>
+					<tr><td style="width:260px">Forms that fire lead_valid</td><td><?php echo $limited ? 'Only the forms set in AWD_LEAD_SIGNAL_FORMS' : 'All forms'; ?></td></tr>
+					<tr><td>Junk filter</td><td><?php echo $junk_on ? $yes . ' (links in name fields, invalid North American phone numbers, blocked email domains)' : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<tr><td>Blocked email domains</td><td><?php echo $blocked ? esc_html( implode( ', ', $blocked ) ) : 'None'; ?></td></tr>
+					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry)</td></tr>
+					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (create a key in Integrations &gt; Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<?php if ( $shop ) : ?>
+						<tr><td>HubSpot source for older orders</td><td><?php echo AWD_Lead_Signal_HubSpot::enabled() ? $yes : 'Off (add a token in Integrations &gt; HubSpot)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+						<tr><td>Orders sent to GA4</td><td><?php echo AWD_Lead_Signal_GA4::enabled() ? $yes . ( 'purchases' === AWD_Lead_Signal_GA4::mode() ? ' (every paid order as a purchase)' : ' (only subscription renewals)' ) : 'Off (off by default; turn it on in Integrations &gt; Google Analytics)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; turn it on in Integrations &gt; Google Ads once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<?php endif; ?>
+					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+				</tbody>
+			</table>
+			<p class="description">Google Tag Manager, Google Analytics, Google Ads, HubSpot and other tracking are in the <a href="<?php echo esc_url( self::url( 'integrations' ) ); ?>">Integrations</a> tab. The rest is set in wp-config.php: see the plugin header or the README on GitHub.</p>
+
+			<?php if ( $gf_active ) : ?>
+				<h2>Forms</h2>
+				<table class="widefat striped" style="max-width:900px">
+					<thead><tr><th style="width:70px">ID</th><th>Form</th><th>Fires lead_valid</th><th>Caught by junk filter (30 days)</th></tr></thead>
+					<tbody>
+					<?php foreach ( $forms as $form ) : ?>
+						<tr>
+							<td><?php echo (int) $form['id']; ?></td>
+							<td><?php echo esc_html( $form['title'] ); ?></td>
+							<td><?php echo AWD_Lead_Signal::tracks_form( $form['id'] ) ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
+							<td><?php echo (int) ( $junk[ (int) $form['id'] ] ?? 0 ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					<?php if ( ! $forms ) : ?>
+						<tr><td colspan="4">No active forms.</td></tr>
+					<?php endif; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
+
+			<?php if ( $shop ) : ?>
+				<h2>WooCommerce orders by channel</h2>
+				<p>Orders and revenue by Medium and Source, for any date range and compared with an earlier period, are in the <a href="<?php echo esc_url( self::url( 'channels' ) ); ?>">Sales by channel</a> tab.</p>
+			<?php endif; ?>
+			<?php endif; ?>
+
 			<p>Questions or changes: <a href="mailto:info@awddigital.ca">info@awddigital.ca</a></p>
 		</div>
 		<?php

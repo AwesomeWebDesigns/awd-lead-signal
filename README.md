@@ -15,7 +15,11 @@ Built by [AWD Digital](https://awddigital.ca/).
 
 ## Admin page
 
-AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_valid`, the junk filter settings, how many entries the junk filter caught per form in the last 30 days, the closed sales for AWD Ads (count, endpoint and whether the key is set), and the GTM setup.
+AWD Digital > Lead Signal (administrators only) has three tabs:
+
+- **Status:** the settings summary, which forms fire `lead_valid`, and how many entries the junk filter caught per form in the last 30 days.
+- **Integrations:** a list of the integrations with their status, and one section each: Google Tag Manager (setup), Google Analytics (orders to GA4), Google Ads and AWD Ads (closed sales, AWD Ads key, paid order uploads, Google Ads lead form), HubSpot (source for older orders) and Other tracking on this site. GA4 and HubSpot show only on WooCommerce stores.
+- **Sales by channel** (WooCommerce stores): orders and revenue by medium and source.
 
 ## Closed sales for AWD Ads
 

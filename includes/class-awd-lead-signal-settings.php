@@ -99,7 +99,7 @@ final class AWD_Lead_Signal_Settings {
 		if ( ! self::orders_in_config() && isset( $_POST['awd_ads_orders_form'] ) ) {
 			update_option( self::OPTION_ORDERS, ! empty( $_POST['awd_ads_orders'] ) ? 1 : 0, false );
 		}
-		wp_safe_redirect( add_query_arg( array( 'page' => AWD_Lead_Signal_Admin::SLUG, 'awd_ads' => $result ), admin_url( 'admin.php' ) ) . '#awd-ads-connection' );
+		wp_safe_redirect( add_query_arg( 'awd_ads', $result, AWD_Lead_Signal_Admin::url( 'integrations', 'google-ads' ) ) . '#awd-ads-connection' );
 		exit;
 	}
 
