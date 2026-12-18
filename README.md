@@ -50,6 +50,16 @@ For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
 - `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them.
 - **Off by default.** It lists orders only with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
 
+## Subscription renewals in GA4
+
+GA4 only sees purchases made on the site. WooCommerce Subscriptions renewals are charged on a schedule, with no visit, so GA4 never counts them. When this is on, each paid renewal is sent to GA4 through the Measurement Protocol as a `subscription_renewal` event:
+
+- Params: `value` (total less refunds), `currency`, `transaction_id` (`renewal-<order number>`), `subscription_id`, `first_order`, `lead_signal_medium`, `lead_signal_source` (from the first order) and `items`. The event time is when the renewal was paid.
+- `client_id`: the `_ga` client ID saved on the subscription's first order at checkout (saved from 1.6.0 on). Older first orders have none, so a steady ID is made from the first order and every renewal of that subscription lands on the same GA4 user.
+- Sent once per renewal, in the background, only for renewals paid after it was turned on and less than 72 hours ago (GA4's limit). Unpaid, failed and fully refunded renewals are skipped. A failed send is tried again up to 3 times.
+- **Off by default.** Turn it on on the Lead Signal page with the GA4 measurement ID and a Measurement Protocol API secret (GA4: Admin > Data streams > web stream > Measurement Protocol API secrets), or with `AWD_LEAD_SIGNAL_GA4_ID` and `AWD_LEAD_SIGNAL_GA4_SECRET` in wp-config.php.
+- It is not a `purchase` event, so GA4 purchase revenue does not change. **Do not import `subscription_renewal` into Google Ads**: AWD Ads already uploads renewals there with their real value, so importing it would count them twice.
+
 ## Working next to other tracking (CallRail, Pipedrive, EngageBay...)
 
 Lead Signal sends one `lead_valid` event per real lead (the redirect token is single-use, so refreshes never repeat it) and never sends `form_submit` itself. A lead is counted twice only when another tool reports the same form or call too:
@@ -87,6 +97,8 @@ define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );                    // turn of
 define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' );       // lets AWD Ads read closed sales
 define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );                      // sales come from the CRM (e.g. Pipedrive), not from entries
 define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );                        // WooCommerce: let AWD Ads upload paid orders to Google Ads
+define( 'AWD_LEAD_SIGNAL_GA4_ID', 'G-XXXXXXXXXX' );                   // WooCommerce Subscriptions: send paid renewals to GA4,
+define( 'AWD_LEAD_SIGNAL_GA4_SECRET', '...' );                        // with this Measurement Protocol API secret
 ```
 
 The filter `awd_lead_signal_excluded_referrers` adds hosts that are never counted as a referral, for example the client's other domains or a payment page that is not in the built-in list.

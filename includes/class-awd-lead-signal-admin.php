@@ -154,6 +154,7 @@ class AWD_Lead_Signal_Admin {
 					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php if ( $shop ) : ?>
 						<tr><td>HubSpot source for older orders</td><td><?php echo AWD_Lead_Signal_HubSpot::enabled() ? $yes : 'Off (add a token below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+						<tr><td>Subscription renewals sent to GA4</td><td><?php echo AWD_Lead_Signal_GA4::enabled() ? $yes : 'Off (off by default; turn it on below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; set AWD_LEAD_SIGNAL_ORDER_SALES to true once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php endif; ?>
 					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
@@ -197,6 +198,7 @@ class AWD_Lead_Signal_Admin {
 			if ( $shop ) {
 				echo '<h2>WooCommerce orders by channel</h2><p>Orders and revenue by Medium and Source, for any date range and compared with an earlier period, are in the <a href="' . esc_url( add_query_arg( 'tab', 'channels', admin_url( 'admin.php?page=' . self::SLUG ) ) ) . '">Sales by channel</a> tab.</p>';
 				AWD_Lead_Signal_HubSpot::render();
+				AWD_Lead_Signal_GA4::render();
 			}
 			?>
 
