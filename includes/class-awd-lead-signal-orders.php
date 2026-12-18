@@ -364,6 +364,8 @@ final class AWD_Lead_Signal_Orders {
 		add_action( self::MEDIUM_HOURLY, array( __CLASS__, 'backfill_hourly' ) );
 		add_action( 'admin_init', array( __CLASS__, 'schedule_backfill' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_action( 'woocommerce_order_refunded', array( __CLASS__, 'refund_changed' ), 20, 2 );
+		add_action( 'woocommerce_refund_deleted', array( __CLASS__, 'refund_changed' ), 20, 2 );
 
 		if ( is_admin() ) {
 			add_action( 'add_meta_boxes', array( __CLASS__, 'add_meta_box' ), 30 );
@@ -1579,6 +1581,88 @@ final class AWD_Lead_Signal_Orders {
 	 * ------------------------------------------------------------------ */
 
 	/** Off by default, so a store whose purchase tag already reports sales to Google Ads is not counted twice. */
+	/**
+	 * A refund was made or deleted: mark its order as changed, so AWD Ads finds
+	 * it in its next "since" read. Nothing happens on sites where AWD Ads does
+	 * not upload orders.
+	 *
+	 * @param int $order_id  Order ID (woocommerce_order_refunded) or refund ID (woocommerce_refund_deleted).
+	 * @param int $second_id Refund ID (woocommerce_order_refunded) or order ID (woocommerce_refund_deleted).
+	 */
+	public static function refund_changed( $order_id, $second_id = 0 ) {
+		if ( ! self::uploads_enabled() ) {
+			return;
+		}
+		$order = wc_get_order( 'woocommerce_refund_deleted' === current_filter() ? $second_id : $order_id );
+		if ( ! $order instanceof WC_Order || 'shop_order' !== $order->get_type() || ! $order->get_date_paid() ) {
+			return;
+		}
+		$order->set_date_modified( time() );
+		$order->save();
+	}
+
+	/**
+	 * What AWD Ads should tell Google Ads about a paid order that was refunded
+	 * or cancelled, or null when nothing changed. Pure function, easy to test.
+	 *
+	 * A full refund (or a paid order cancelled) is a retraction: the conversion
+	 * is taken back. A part refund is a restatement: the conversion keeps its
+	 * order ID and its value becomes what is left.
+	 *
+	 * @param string $status  Order status, without "wc-".
+	 * @param float  $total   Order total.
+	 * @param array  $refunds Refunds, each array( 'id' => int, 'amount' => float, 'time' => int ).
+	 * @return array|null array( 'type', 'refunded', 'remaining_value', 'adjusted_at', 'refunds' )
+	 */
+	public static function adjustment( $status, $total, array $refunds ) {
+		$refunded = 0.0;
+		$last     = 0;
+		$list     = array();
+		foreach ( $refunds as $r ) {
+			$amount    = round( abs( (float) $r['amount'] ), 2 );
+			$refunded += $amount;
+			$last      = max( $last, (int) $r['time'] );
+			$list[]    = array(
+				'refund_id' => (int) $r['id'],
+				'amount'    => $amount,
+				'time'      => $r['time'] ? gmdate( 'Y-m-d H:i:s', (int) $r['time'] ) : '',
+			);
+		}
+		$refunded  = round( $refunded, 2 );
+		$remaining = round( max( 0, (float) $total - $refunded ), 2 );
+		$gone      = in_array( $status, array( 'refunded', 'cancelled' ), true ) || ( $refunded > 0 && $remaining <= 0 );
+		if ( ! $gone && $refunded <= 0 ) {
+			return null;
+		}
+		usort(
+			$list,
+			function ( $a, $b ) {
+				return strcmp( $a['time'], $b['time'] );
+			}
+		);
+		return array(
+			'type'            => $gone ? 'retraction' : 'restatement',
+			'refunded'        => $refunded,
+			'remaining_value' => $gone ? 0.0 : $remaining,
+			'adjusted_at'     => $last ? gmdate( 'Y-m-d H:i:s', $last ) : '',
+			'refunds'         => $list,
+		);
+	}
+
+	/** The refunds of an order in the shape adjustment() takes. */
+	public static function refund_rows( WC_Order $order ) {
+		$rows = array();
+		foreach ( $order->get_refunds() as $refund ) {
+			$created = $refund->get_date_created();
+			$rows[]  = array(
+				'id'     => $refund->get_id(),
+				'amount' => (float) $refund->get_amount(),
+				'time'   => $created ? $created->getTimestamp() : 0,
+			);
+		}
+		return $rows;
+	}
+
 	public static function uploads_enabled() {
 		return AWD_Lead_Signal_Settings::order_sales();
 	}
@@ -1691,6 +1775,11 @@ final class AWD_Lead_Signal_Orders {
 				'currency'        => $order->get_currency(),
 				'updated'         => $order->get_date_modified() ? gmdate( 'Y-m-d H:i:s', $order->get_date_modified()->getTimestamp() ) : '',
 			);
+			// Refunds and cancellations, for Google Ads conversion adjustments (same order_id).
+			$adjust = self::adjustment( $order->get_status(), (float) $order->get_total(), $refunded > 0 ? self::refund_rows( $order ) : array() );
+			if ( $adjust ) {
+				$row['adjustment'] = $adjust;
+			}
 			foreach ( array( 'gclid', 'gbraid', 'wbraid' ) as $key ) {
 				$id = (string) $order->get_meta( '_awd_' . $key );
 				if ( '' !== $id ) {
