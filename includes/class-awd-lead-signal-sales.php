@@ -19,10 +19,11 @@
  *   AWD_LEAD_SIGNAL_SALES_SOURCE 'crm': sales come from the client's CRM (for
  *   example Pipedrive). The box is hidden and the endpoint returns no sales.
  *
- * Endpoint (only when AWD_LEAD_SIGNAL_ADS_KEY is set in wp-config.php, or for an
- * administrator signed in with an application password):
+ * Endpoint (only with the AWD Ads key, created on the Lead Signal page or set as
+ * AWD_LEAD_SIGNAL_ADS_KEY in wp-config.php, or for an administrator signed in
+ * with an application password):
  *   GET /wp-json/awd-lead-signal/v1/sales?since=2026-12-01 00:00:00&page=1&per_page=100
- *   Header: X-AWD-Key: <AWD_LEAD_SIGNAL_ADS_KEY>
+ *   Header: X-AWD-Key: <the AWD Ads key>
  *
  * @package AWD_Lead_Signal
  */
@@ -311,7 +312,7 @@ final class AWD_Lead_Signal_Sales {
 
 	/** Whether the shared key is set in wp-config.php and long enough. */
 	public static function key_configured() {
-		return defined( 'AWD_LEAD_SIGNAL_ADS_KEY' ) && strlen( (string) AWD_LEAD_SIGNAL_ADS_KEY ) >= self::KEY_MIN;
+		return '' !== AWD_Lead_Signal_Settings::ads_key();
 	}
 
 	public static function routes() {
@@ -349,11 +350,8 @@ final class AWD_Lead_Signal_Sales {
 	}
 
 	public static function rest_permission( WP_REST_Request $request ) {
-		if ( self::key_configured() ) {
-			$given = (string) $request->get_header( 'x_awd_key' );
-			if ( '' !== $given && hash_equals( (string) AWD_LEAD_SIGNAL_ADS_KEY, $given ) ) {
-				return true;
-			}
+		if ( AWD_Lead_Signal_Settings::key_matches( (string) $request->get_header( 'x_awd_key' ) ) ) {
+			return true;
 		}
 		if ( current_user_can( 'manage_options' ) ) {
 			return true;

@@ -70,16 +70,16 @@ class AWD_Lead_Signal_Admin {
 		$known  = array(
 			'callrail'   => array( 'CallRail', 'CallRail can send its own call and form conversions to Google Ads. Count each form either with lead_valid or with CallRail form tracking, not both, and pick one primary source for calls (CallRail or the Google forwarding number).' ),
 			'pipedrive'  => array( 'Pipedrive', 'Sales can come from Pipedrive instead of the box on each entry. Set AWD_LEAD_SIGNAL_SALES_SOURCE to crm on this site so AWD Ads uses only one of them.' ),
-			'conversion-bridge' => array( 'Conversion Bridge', 'Conversion Bridge saves the Google Ads click on each order, and Lead Signal reads it, so those orders count as Paid search: Google. If Conversion Bridge also sends purchases to Google Ads, leave AWD_LEAD_SIGNAL_ORDER_SALES off or make one of the two conversions secondary, so a sale is not counted twice.' ),
+			'conversion-bridge' => array( 'Conversion Bridge', 'Conversion Bridge saves the Google Ads click on each order, and Lead Signal reads it, so those orders count as Paid search: Google. If Conversion Bridge also sends purchases to Google Ads, leave paid order uploads to AWD Ads off or make one of the two conversions secondary, so a sale is not counted twice.' ),
 			'hubspot'    => array( 'HubSpot', 'HubSpot can report form submissions on its own. Count Gravity Forms leads only through lead_valid.' ),
 			'site-kit'   => array( 'Site Kit by Google', 'Site Kit can add its own GA4 or Ads tags. Make sure the conversion tag fires once, from Google Tag Manager.' ),
 			'gravityforms-google-analytics' => array( 'Gravity Forms Google Analytics add-on', 'This add-on can send its own form conversion. Use either it or lead_valid for each form, not both.' ),
-			'duracelltomi-google-tag-manager' => array( 'GTM4WP', 'Sends WooCommerce purchase events to Google Tag Manager. Lead Signal adds no purchase events, so they are not doubled. Before AWD Ads uploads paid orders (AWD_LEAD_SIGNAL_ORDER_SALES), make the tag\'s Google Ads purchase conversion secondary or use the same conversion action and transaction ID.' ),
-			'woocommerce-google-adwords-conversion-tracking-tag' => array( 'Pixel Manager for WooCommerce', 'Sends purchases to Google Ads, Meta and others. Before AWD Ads uploads paid orders (AWD_LEAD_SIGNAL_ORDER_SALES), make its Google Ads purchase conversion secondary, so a sale is not counted twice.' ),
-			'google-listings-and-ads' => array( 'Google for WooCommerce', 'Can add its own Google Ads purchase conversion. Before AWD Ads uploads paid orders (AWD_LEAD_SIGNAL_ORDER_SALES), make that conversion secondary.' ),
-			'woocommerce-google-analytics-integration' => array( 'Google Analytics for WooCommerce', 'Sends purchases to GA4. If GA4 purchases are imported into Google Ads, leave AWD_LEAD_SIGNAL_ORDER_SALES off or make the import secondary.' ),
+			'duracelltomi-google-tag-manager' => array( 'GTM4WP', 'Sends WooCommerce purchase events to Google Tag Manager. Lead Signal adds no purchase events, so they are not doubled. Before AWD Ads uploads paid orders (paid order uploads), make the tag\'s Google Ads purchase conversion secondary or use the same conversion action and transaction ID.' ),
+			'woocommerce-google-adwords-conversion-tracking-tag' => array( 'Pixel Manager for WooCommerce', 'Sends purchases to Google Ads, Meta and others. Before AWD Ads uploads paid orders (paid order uploads), make its Google Ads purchase conversion secondary, so a sale is not counted twice.' ),
+			'google-listings-and-ads' => array( 'Google for WooCommerce', 'Can add its own Google Ads purchase conversion. Before AWD Ads uploads paid orders (paid order uploads), make that conversion secondary.' ),
+			'woocommerce-google-analytics-integration' => array( 'Google Analytics for WooCommerce', 'Sends purchases to GA4. If GA4 purchases are imported into Google Ads, leave paid order uploads to AWD Ads off or make the import secondary.' ),
 			'facebook-for-woocommerce' => array( 'Facebook for WooCommerce', 'Sends purchases to Meta. It does not affect Google Ads or the order channels.' ),
-			'pixelyoursite' => array( 'PixelYourSite', 'Can send purchases to Google Ads, GA4 and Meta. Before AWD Ads uploads paid orders (AWD_LEAD_SIGNAL_ORDER_SALES), make its Google Ads purchase conversion secondary.' ),
+			'pixelyoursite' => array( 'PixelYourSite', 'Can send purchases to Google Ads, GA4 and Meta. Before AWD Ads uploads paid orders (paid order uploads), make its Google Ads purchase conversion secondary.' ),
 		);
 		$active = (array) get_option( 'active_plugins', array() );
 		if ( is_multisite() ) {
@@ -150,16 +150,17 @@ class AWD_Lead_Signal_Admin {
 					<tr><td>Junk filter</td><td><?php echo $junk_on ? $yes . ' (links in name fields, invalid North American phone numbers, blocked email domains)' : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>Blocked email domains</td><td><?php echo $blocked ? esc_html( implode( ', ', $blocked ) ) : 'None'; ?></td></tr>
 					<tr><td>Click ID capture</td><td><?php echo $yes; // phpcs:ignore WordPress.Security.EscapeOutput ?> (GCLID, GBRAID, WBRAID saved on each entry)</td></tr>
-					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (set AWD_LEAD_SIGNAL_ADS_KEY)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<tr><td>AWD Ads can read closed sales</td><td><?php echo $ads_key ? $yes : $no . ' (create a key under AWD Ads connection below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<tr><td>WooCommerce order channels</td><td><?php echo $shop ? $yes : 'Off (WooCommerce is not active)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php if ( $shop ) : ?>
 						<tr><td>HubSpot source for older orders</td><td><?php echo AWD_Lead_Signal_HubSpot::enabled() ? $yes : 'Off (add a token below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
-						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; set AWD_LEAD_SIGNAL_ORDER_SALES to true once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+						<tr><td>Subscription renewals sent to GA4</td><td><?php echo AWD_Lead_Signal_GA4::enabled() ? $yes : 'Off (off by default; turn it on below)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+						<tr><td>AWD Ads can upload paid orders</td><td><?php echo AWD_Lead_Signal_Orders::uploads_enabled() ? $yes : $no . ' (off by default; turn it on under AWD Ads connection below once no other purchase conversion is counted in Google Ads)'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 					<?php endif; ?>
 					<tr><td>Automatic updates</td><td><?php echo $updates ? $yes : $no; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 				</tbody>
 			</table>
-			<p class="description">Change these in wp-config.php. See the plugin header or the README on GitHub.</p>
+			<p class="description">The AWD Ads key, paid order uploads, HubSpot and GA4 are set further down this page. The rest is set in wp-config.php: see the plugin header or the README on GitHub.</p>
 
 			<?php if ( $gf_active ) : ?>
 				<h2>Forms</h2>
@@ -188,15 +189,18 @@ class AWD_Lead_Signal_Admin {
 					<tr><td style="width:260px">Where sales come from</td><td><?php echo 'crm' === $source ? 'The CRM (AWD_LEAD_SIGNAL_SALES_SOURCE is crm). The box on entries is hidden and AWD Ads gets no sales from this site.' : 'The Closed sale box on each entry'; ?></td></tr>
 					<tr><td>Sales saved in the last 90 days</td><td><?php echo (int) $sales; ?></td></tr>
 					<tr><td>Endpoint for AWD Ads</td><td><code><?php echo esc_html( rest_url( AWD_Lead_Signal_Sales::REST_NS . '/sales' ) ); ?></code></td></tr>
-					<tr><td>Access</td><td><?php echo $ads_key ? 'Header <code>X-AWD-Key</code> with the key from wp-config.php' : 'Off until <code>AWD_LEAD_SIGNAL_ADS_KEY</code> (32 or more random characters) is set in wp-config.php'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
+					<tr><td>Access</td><td><?php echo $ads_key ? 'Header <code>X-AWD-Key</code> with the AWD Ads key' : 'Off until an AWD Ads key is created below'; // phpcs:ignore WordPress.Security.EscapeOutput ?></td></tr>
 				</tbody>
 			</table>
 			<p class="description">If the client tracks deals in a CRM such as Pipedrive, AWD Ads can take won deals from the CRM instead. For that, the deal needs the lead's GCLID, or its email for a hashed match. Use one source per site, so no sale is uploaded twice.</p>
+
+			<?php AWD_Lead_Signal_Settings::render( $shop ); ?>
 
 			<?php
 			if ( $shop ) {
 				echo '<h2>WooCommerce orders by channel</h2><p>Orders and revenue by Medium and Source, for any date range and compared with an earlier period, are in the <a href="' . esc_url( add_query_arg( 'tab', 'channels', admin_url( 'admin.php?page=' . self::SLUG ) ) ) . '">Sales by channel</a> tab.</p>';
 				AWD_Lead_Signal_HubSpot::render();
+				AWD_Lead_Signal_GA4::render();
 			}
 			?>
 

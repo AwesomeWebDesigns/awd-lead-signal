@@ -21,7 +21,7 @@ AWD Digital > Lead Signal (administrators only) shows which forms fire `lead_val
 
 1. Open a lead in Forms > Entries, tick "This lead became a sale", enter the value and the sale date, and click Save sale. A note is added to the entry. Untick it to remove the sale.
 2. The sale time sent to Google Ads is 23:59 on the sale date (site time zone), or the current time for today. It is never earlier than one minute after the lead came in and never in the future, because Google Ads rejects those.
-3. AWD Ads reads the sales from `GET /wp-json/awd-lead-signal/v1/sales` with the header `X-AWD-Key: <AWD_LEAD_SIGNAL_ADS_KEY>`. The endpoint is off until that key is set in wp-config.php (an administrator signed in with an application password can also read it).
+3. AWD Ads reads the sales from `GET /wp-json/awd-lead-signal/v1/sales` with the header `X-AWD-Key: <the AWD Ads key>`. The endpoint is off until a key is created under AWD Ads connection on the Lead Signal page, or set as `AWD_LEAD_SIGNAL_ADS_KEY` in wp-config.php (an administrator signed in with an application password can also read it).
    - Parameters: `since` (UTC `Y-m-d H:i:s`; only sales saved or changed after it), `form_id`, `page`, `per_page` (up to 500). Sales are sorted by `updated`, so the last `updated` is the next `since`.
    - Each sale: `entry_id`, `order_id` (`awd-lead-<entry_id>`, for de-duplication), `form_id`, `form_title`, `lead_time`, `conversion_time` (Google Ads format with the site's offset), `value` (null when blank), `currency`, `updated`, and when present `gclid`, `gbraid`, `wbraid`, `sha256_email_address`, `sha256_phone_number`. Plain email and phone never leave the site.
 4. Clients who track deals in a CRM such as Pipedrive can skip the box: AWD Ads can take won deals from the CRM, as long as the deal carries the lead's GCLID (or its email for a hashed match). Other code can also mark a sale with `AWD_Lead_Signal_Sales::mark( $entry_id, $value, $currency, 'Y-m-d' )`; the actions `awd_lead_signal_sale_saved` and `awd_lead_signal_sale_cleared` fire after each change.
@@ -47,8 +47,18 @@ Where to see it:
 For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
 
 - `GET /wp-json/awd-lead-signal/v1/orders/report?month=2026-12` returns the monthly report.
-- `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them.
-- **Off by default.** It lists orders only with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
+- `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them. Such an order also has `adjustment`: `type` (`retraction` for a full refund or a paid order cancelled, `restatement` for a part refund), `refunded`, `remaining_value` (0 for a retraction), `adjusted_at` (UTC time of the latest refund) and `refunds` (each `refund_id`, `amount`, `time`). A refund, or deleting one, marks its order as changed, so it shows up in the next `since` read. AWD Ads sends the adjustment to Google Ads for the same conversion (`order_id`).
+- **Off by default.** It lists orders only once "Paid orders to Google Ads" is turned on under AWD Ads connection on the Lead Signal page (or with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, which wins over the page), because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
+
+## Subscription renewals in GA4
+
+GA4 only sees purchases made on the site. WooCommerce Subscriptions renewals are charged on a schedule, with no visit, so GA4 never counts them. When this is on, each paid renewal is sent to GA4 through the Measurement Protocol as a `subscription_renewal` event:
+
+- Params: `value` (total less refunds), `currency`, `transaction_id` (`renewal-<order number>`), `subscription_id`, `first_order`, `lead_signal_medium`, `lead_signal_source` (from the first order) and `items`. The event time is when the renewal was paid.
+- `client_id`: the `_ga` client ID saved on the subscription's first order at checkout (saved from 1.6.0 on). Older first orders have none, so a steady ID is made from the first order and every renewal of that subscription lands on the same GA4 user.
+- Sent once per renewal, in the background, only for renewals paid after it was turned on and less than 72 hours ago (GA4's limit). Unpaid, failed and fully refunded renewals are skipped. A failed send is tried again up to 3 times.
+- **Off by default.** Turn it on on the Lead Signal page with the GA4 measurement ID and a Measurement Protocol API secret (GA4: Admin > Data streams > web stream > Measurement Protocol API secrets), or with `AWD_LEAD_SIGNAL_GA4_ID` and `AWD_LEAD_SIGNAL_GA4_SECRET` in wp-config.php.
+- It is not a `purchase` event, so GA4 purchase revenue does not change. **Do not import `subscription_renewal` into Google Ads**: AWD Ads already uploads renewals there with their real value, so importing it would count them twice.
 
 ## Working next to other tracking (CallRail, Pipedrive, EngageBay...)
 
@@ -77,6 +87,14 @@ The Lead Signal page lists other active plugins that can report leads (CallRail,
 3. Google Ads conversion tag: Transaction ID = `{{DLV - lead.entry_id}}`, user-provided data = the two SHA-256 variables.
 4. To count only some forms, add a condition on `lead.form_id` to the trigger (for example a RegEx like `^(83|84)$`).
 
+## AWD Ads connection (Lead Signal page)
+
+The AWD Ads key and paid order uploads are set on the Lead Signal page, with no file to edit:
+
+- **AWD Ads key:** "Create key" makes a random 40-character key. It is shown once, with a Copy button, to paste into AWD Ads; after that the page shows only its last four characters. "Create new key" replaces it (AWD Ads needs the new one), and "Remove key" turns access off. Only administrators can see or change it.
+- **Paid orders to Google Ads:** off by default; same rules as `AWD_LEAD_SIGNAL_ORDER_SALES` above.
+- `AWD_LEAD_SIGNAL_ADS_KEY` and `AWD_LEAD_SIGNAL_ORDER_SALES` in wp-config.php still work and win over the page, so sites set up that way need no change.
+
 ## Per-site options (wp-config.php, all optional)
 
 ```php
@@ -87,6 +105,8 @@ define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );                    // turn of
 define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' );       // lets AWD Ads read closed sales
 define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );                      // sales come from the CRM (e.g. Pipedrive), not from entries
 define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );                        // WooCommerce: let AWD Ads upload paid orders to Google Ads
+define( 'AWD_LEAD_SIGNAL_GA4_ID', 'G-XXXXXXXXXX' );                   // WooCommerce Subscriptions: send paid renewals to GA4,
+define( 'AWD_LEAD_SIGNAL_GA4_SECRET', '...' );                        // with this Measurement Protocol API secret
 ```
 
 The filter `awd_lead_signal_excluded_referrers` adds hosts that are never counted as a referral, for example the client's other domains or a payment page that is not in the built-in list.
