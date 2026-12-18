@@ -1580,7 +1580,7 @@ final class AWD_Lead_Signal_Orders {
 
 	/** Off by default, so a store whose purchase tag already reports sales to Google Ads is not counted twice. */
 	public static function uploads_enabled() {
-		return defined( 'AWD_LEAD_SIGNAL_ORDER_SALES' ) && AWD_LEAD_SIGNAL_ORDER_SALES;
+		return AWD_Lead_Signal_Settings::order_sales();
 	}
 
 	public static function routes() {

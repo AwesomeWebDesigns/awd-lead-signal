@@ -25,9 +25,9 @@
  *   define( 'AWD_LEAD_SIGNAL_BLOCKED_DOMAINS', array( 'example.com' ) ); // extra email domains to mark as spam
  *   define( 'AWD_LEAD_SIGNAL_JUNK_FILTER', false );            // turn off the junk filter
  *   define( 'AWD_LEAD_SIGNAL_DISABLE_UPDATES', true );         // turn off update checks
- *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales
+ *   define( 'AWD_LEAD_SIGNAL_ADS_KEY', '<32+ random characters>' ); // lets AWD Ads read closed sales (or create the key on the Lead Signal page)
  *   define( 'AWD_LEAD_SIGNAL_SALES_SOURCE', 'crm' );           // sales come from the CRM (e.g. Pipedrive), not from entries
- *   define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );             // WooCommerce: let AWD Ads upload paid orders to Google Ads
+ *   define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );             // WooCommerce: let AWD Ads upload paid orders to Google Ads (or turn it on on the Lead Signal page)
  *   define( 'AWD_LEAD_SIGNAL_HUBSPOT_TOKEN', 'pat-...' );      // WooCommerce: HubSpot source for older orders (or save it on the Lead Signal page)
  *   define( 'AWD_LEAD_SIGNAL_GA4_ID', 'G-XXXXXXXXXX' );        // WooCommerce Subscriptions: send paid renewals to GA4 (with the secret below,
  *   define( 'AWD_LEAD_SIGNAL_GA4_SECRET', '...' );             // or save both on the Lead Signal page; off by default)
@@ -45,6 +45,10 @@ define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 // Updates from GitHub releases (public repository, no token needed).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-updater.php';
 AWD_Lead_Signal_Updater::init();
+
+// AWD Ads key and paid order uploads, set on the Lead Signal page (wp-config.php still wins).
+require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-settings.php';
+AWD_Lead_Signal_Settings::init();
 
 // Closed sales for AWD Ads (box on the entry page and REST endpoint).
 require_once AWD_LEAD_SIGNAL_DIR . 'includes/class-awd-lead-signal-sales.php';

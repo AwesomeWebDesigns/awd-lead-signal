@@ -48,7 +48,7 @@ For AWD Ads (same `X-AWD-Key` header as the sales endpoint):
 
 - `GET /wp-json/awd-lead-signal/v1/orders/report?month=2026-12` returns the monthly report.
 - `GET /wp-json/awd-lead-signal/v1/orders?since=...&page=...&per_page=...` returns paid orders changed after `since` (UTC), sorted by change time: `order_id` (`awd-order-<id>`), `transaction_id` (order number), `status`, `channel`, `conversion_time` (when it was paid), `value` (total less refunds), `total`, `refunded`, `currency`, `updated`, the click IDs and hashed billing email and phone. Refunded and cancelled orders that had been paid are listed too, so AWD Ads can retract or adjust them.
-- **Off by default.** It lists orders only with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
+- **Off by default.** It lists orders only once "Paid orders to Google Ads" is turned on under AWD Ads connection on the Lead Signal page (or with `define( 'AWD_LEAD_SIGNAL_ORDER_SALES', true );`, which wins over the page), because many stores already send purchases to Google Ads through a tag. Turn it on only after that tag's purchase conversion is set to secondary in Google Ads (or AWD Ads uploads to the same conversion action with the same transaction ID), so a sale is never counted twice.
 
 ## Subscription renewals in GA4
 
@@ -86,6 +86,14 @@ The Lead Signal page lists other active plugins that can report leads (CallRail,
 2. Data Layer Variables: `lead.form_id`, `lead.form_title`, `lead.entry_id`, `lead.sha256_email_address`, `lead.sha256_phone_number`.
 3. Google Ads conversion tag: Transaction ID = `{{DLV - lead.entry_id}}`, user-provided data = the two SHA-256 variables.
 4. To count only some forms, add a condition on `lead.form_id` to the trigger (for example a RegEx like `^(83|84)$`).
+
+## AWD Ads connection (Lead Signal page)
+
+The AWD Ads key and paid order uploads are set on the Lead Signal page, with no file to edit:
+
+- **AWD Ads key:** "Create key" makes a random 40-character key. It is shown once, with a Copy button, to paste into AWD Ads; after that the page shows only its last four characters. "Create new key" replaces it (AWD Ads needs the new one), and "Remove key" turns access off. Only administrators can see or change it.
+- **Paid orders to Google Ads:** off by default; same rules as `AWD_LEAD_SIGNAL_ORDER_SALES` above.
+- `AWD_LEAD_SIGNAL_ADS_KEY` and `AWD_LEAD_SIGNAL_ORDER_SALES` in wp-config.php still work and win over the page, so sites set up that way need no change.
 
 ## Per-site options (wp-config.php, all optional)
 

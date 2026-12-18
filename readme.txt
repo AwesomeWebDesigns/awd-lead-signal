@@ -39,6 +39,7 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 = 1.6.0 =
 * Subscription renewals in GA4: each paid WooCommerce Subscriptions renewal can be sent to GA4 through the Measurement Protocol as a subscription_renewal event, with its value, currency, order number, items and the medium and source of the first order. Off by default; turn it on with a GA4 measurement ID and API secret on the Lead Signal page (or AWD_LEAD_SIGNAL_GA4_ID and AWD_LEAD_SIGNAL_GA4_SECRET). Each renewal is sent once, only if paid after it was turned on and within GA4's 72-hour limit; unpaid, failed and fully refunded renewals are skipped, and part refunds are taken off the value. It is not a purchase event, so it does not change GA4 purchase revenue and must not be imported into Google Ads, where AWD Ads already counts renewals.
 * The buyer's GA4 client ID is saved on each new order at checkout, so later renewals join the same GA4 user.
+* AWD Ads connection on the Lead Signal page: create the AWD Ads key with one button (40 letters and numbers, shown once with a Copy button, then only its last four characters) and turn paid order uploads to Google Ads on or off, with no wp-config.php edit. AWD_LEAD_SIGNAL_ADS_KEY and AWD_LEAD_SIGNAL_ORDER_SALES in wp-config.php still work and win over the page.
 
 = 1.5.3 =
 * Google Ads lead form: campaign names (ID = name list on the Lead Signal page), shown in the entry, the note and a {gads_campaign} merge tag for notification subjects.
