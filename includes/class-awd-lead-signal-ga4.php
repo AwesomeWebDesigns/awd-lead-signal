@@ -415,7 +415,7 @@ class AWD_Lead_Signal_GA4 {
 				false
 			);
 		}
-		wp_safe_redirect( add_query_arg( array( 'page' => AWD_Lead_Signal_Admin::SLUG, 'awd_ga4' => $result ), admin_url( 'admin.php' ) ) . '#awd-ga4' );
+		wp_safe_redirect( add_query_arg( 'awd_ga4', $result, AWD_Lead_Signal_Admin::url( 'integrations', 'ga4' ) ) . '#awd-ga4' );
 		exit;
 	}
 
