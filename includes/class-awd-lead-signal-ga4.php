@@ -1,6 +1,17 @@
 <?php
 /**
- * Subscription renewals to GA4.
+ * Paid WooCommerce orders to GA4 through the Measurement Protocol.
+ *
+ * Two modes, chosen per site on the Lead Signal page:
+ *
+ *   renewals  (default) Only subscription renewals, as a subscription_renewal
+ *             event, for GA4 reports. Not imported into Google Ads, for sites
+ *             where AWD Ads uploads sales to Google Ads.
+ *   purchases Every paid order (first purchases and renewals) as a GA4
+ *             purchase event with its real value, tied to the buyer's GA4
+ *             client and session, so Google Ads can import the GA4 purchase as
+ *             its conversion. For sites that do not use AWD Ads, and whose own
+ *             tags send no GA4 purchase, so nothing is counted twice.
  *
  * GA4 only sees purchases made on the site. A WooCommerce Subscriptions
  * renewal is charged on a schedule, with no visit, so GA4 never counts it.
@@ -28,7 +39,9 @@ class AWD_Lead_Signal_GA4 {
 	const ACTION      = 'awd_lead_signal_ga4';
 	const SEND_HOOK   = 'awd_lead_signal_ga4_send';
 	const EVENT       = 'subscription_renewal';
+	const PURCHASE    = 'purchase';
 	const META_CID    = '_awd_ga_cid';
+	const META_SID    = '_awd_ga_sid';
 	const META_SENT   = '_awd_ga4_sent';
 	const META_TRIES  = '_awd_ga4_tries';
 	const ENDPOINT    = 'https://www.google-analytics.com/mp/collect';
@@ -51,8 +64,12 @@ class AWD_Lead_Signal_GA4 {
 	public static function settings() {
 		$s = wp_parse_args(
 			(array) get_option( self::OPTION, array() ),
-			array( 'id' => '', 'secret' => '', 'on' => false, 'since' => 0 )
+			array( 'id' => '', 'secret' => '', 'on' => false, 'since' => 0, 'mode' => 'renewals' )
 		);
+		$s['mode'] = 'purchases' === $s['mode'] ? 'purchases' : 'renewals';
+		if ( defined( 'AWD_LEAD_SIGNAL_GA4_MODE' ) ) {
+			$s['mode'] = 'purchases' === AWD_LEAD_SIGNAL_GA4_MODE ? 'purchases' : 'renewals';
+		}
 		if ( defined( 'AWD_LEAD_SIGNAL_GA4_ID' ) && defined( 'AWD_LEAD_SIGNAL_GA4_SECRET' ) && '' !== (string) AWD_LEAD_SIGNAL_GA4_ID && '' !== (string) AWD_LEAD_SIGNAL_GA4_SECRET ) {
 			$s['id']     = (string) AWD_LEAD_SIGNAL_GA4_ID;
 			$s['secret'] = (string) AWD_LEAD_SIGNAL_GA4_SECRET;
@@ -65,6 +82,11 @@ class AWD_Lead_Signal_GA4 {
 	public static function enabled() {
 		$s = self::settings();
 		return ! empty( $s['on'] ) && self::valid_id( $s['id'] ) && '' !== (string) $s['secret'];
+	}
+
+	/** 'purchases' (every paid order as purchase) or 'renewals' (renewals only, as subscription_renewal). */
+	public static function mode() {
+		return self::settings()['mode'];
 	}
 
 	/** A GA4 measurement ID such as G-AB12CD34EF. */
@@ -90,16 +112,45 @@ class AWD_Lead_Signal_GA4 {
 		return '';
 	}
 
-	/** Save the buyer's GA4 client ID on the order at checkout. */
+	/**
+	 * The session ID inside a GA4 session cookie (_ga_<stream>), in the old
+	 * format "GS1.1.1700000000.5.1.1700000100.0.0.0" or the new one
+	 * "GS2.1.s1700000000$o5$g1$t1700000100$j0$l0$h0". Pure function, easy to test.
+	 *
+	 * @param string $cookie Cookie value.
+	 * @return string Session ID, or ''.
+	 */
+	public static function session_id_from_cookie( $cookie ) {
+		$cookie = trim( (string) $cookie );
+		if ( preg_match( '/^GS1\.\d+\.(\d{6,20})\./', $cookie, $m ) || preg_match( '/^GS2\.\d+\.s(\d{6,20})(\$|$)/', $cookie, $m ) ) {
+			return $m[1];
+		}
+		return '';
+	}
+
+	/** Name of the session cookie for a measurement ID (G-AB12CD34EF gives _ga_AB12CD34EF). */
+	public static function session_cookie( $id ) {
+		return self::valid_id( $id ) ? '_ga_' . substr( (string) $id, 2 ) : '';
+	}
+
+	/** Save the buyer's GA4 client ID, and session ID when the measurement ID is set, on the order at checkout. */
 	public static function capture_client_id( $order ) {
 		if ( ! $order instanceof WC_Order || empty( $_COOKIE['_ga'] ) || $order->meta_exists( self::META_CID ) ) {
 			return;
 		}
 		$cid = self::client_id_from_cookie( wp_unslash( $_COOKIE['_ga'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-		if ( '' !== $cid ) {
-			$order->update_meta_data( self::META_CID, $cid );
-			$order->save_meta_data();
+		if ( '' === $cid ) {
+			return;
 		}
+		$order->update_meta_data( self::META_CID, $cid );
+		$name = self::session_cookie( self::settings()['id'] );
+		if ( '' !== $name && ! empty( $_COOKIE[ $name ] ) ) {
+			$sid = self::session_id_from_cookie( wp_unslash( $_COOKIE[ $name ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+			if ( '' !== $sid ) {
+				$order->update_meta_data( self::META_SID, $sid );
+			}
+		}
+		$order->save_meta_data();
 	}
 
 	/**
@@ -130,7 +181,7 @@ class AWD_Lead_Signal_GA4 {
 			return;
 		}
 		$order = $order instanceof WC_Order ? $order : wc_get_order( $order_id );
-		if ( ! $order instanceof WC_Order || '' !== (string) $order->get_meta( self::META_SENT ) || ! AWD_Lead_Signal_Orders::renewal_parent( $order ) ) {
+		if ( ! $order instanceof WC_Order || '' !== (string) $order->get_meta( self::META_SENT ) || ! self::wanted( $order ) ) {
 			return;
 		}
 		if ( function_exists( 'as_enqueue_async_action' ) ) {
@@ -143,7 +194,22 @@ class AWD_Lead_Signal_GA4 {
 	}
 
 	/**
-	 * Whether a renewal should be sent now, and why not. Pure function, easy to test.
+	 * Whether this order is one this site sends: renewals in either mode;
+	 * first purchases only in purchases mode, and never orders made by hand
+	 * in wp-admin (no visit to attribute).
+	 */
+	public static function wanted( WC_Order $order ) {
+		if ( 'shop_order' !== $order->get_type() ) {
+			return false;
+		}
+		if ( AWD_Lead_Signal_Orders::renewal_parent( $order ) ) {
+			return true;
+		}
+		return 'purchases' === self::mode() && 'admin' !== $order->get_created_via();
+	}
+
+	/**
+	 * Whether an order should be sent now, and why not. Pure function, easy to test.
 	 *
 	 * @param array $o Facts: sent (bool), paid_status (bool), paid_ts (int), since (int), now (int), value (float).
 	 * @return string '' to send, or the reason to skip.
@@ -173,10 +239,11 @@ class AWD_Lead_Signal_GA4 {
 	/**
 	 * The Measurement Protocol body for one renewal. Pure function, easy to test.
 	 *
-	 * @param array $r Renewal: client_id, order_id, number, parent, subscription, value, currency, paid_ts, medium, source, items.
+	 * @param array $r Order: event (purchase or subscription_renewal), client_id, session_id, number, parent, subscription, value, currency, paid_ts, medium, source, items.
 	 * @return array
 	 */
 	public static function payload( array $r ) {
+		$event = self::PURCHASE === ( $r['event'] ?? '' ) ? self::PURCHASE : self::EVENT;
 		$items = array();
 		foreach ( (array) ( $r['items'] ?? array() ) as $item ) {
 			$items[] = array(
@@ -189,7 +256,10 @@ class AWD_Lead_Signal_GA4 {
 		$params = array(
 			'currency'          => (string) $r['currency'],
 			'value'             => round( (float) $r['value'], 2 ),
-			'transaction_id'    => 'renewal-' . (string) $r['number'],
+			// A purchase keeps the order number, as WooCommerce's own GA4 tags do, so GA4 drops a duplicate.
+			'transaction_id'    => self::PURCHASE === $event ? (string) $r['number'] : 'renewal-' . (string) $r['number'],
+			'session_id'        => (string) ( $r['session_id'] ?? '' ),
+			'renewal'           => ! empty( $r['parent'] ) && self::PURCHASE === $event ? 'yes' : '',
 			'subscription_id'   => (string) ( $r['subscription'] ?? '' ),
 			'first_order'       => (string) ( $r['parent'] ?? '' ),
 			'lead_signal_medium' => (string) ( $r['medium'] ?? '' ),
@@ -211,23 +281,22 @@ class AWD_Lead_Signal_GA4 {
 			'non_personalized_ads' => true,
 			'events'           => array(
 				array(
-					'name'   => self::EVENT,
+					'name'   => $event,
 					'params' => $params,
 				),
 			),
 		);
 	}
 
-	/** Send one paid renewal to GA4, once. Runs in the background. */
+	/** Send one paid order to GA4, once. Runs in the background. */
 	public static function send( $order_id ) {
 		$order = wc_get_order( (int) $order_id );
-		if ( ! $order instanceof WC_Order || ! self::enabled() ) {
+		if ( ! $order instanceof WC_Order || ! self::enabled() || ! self::wanted( $order ) ) {
 			return;
 		}
 		$parent = AWD_Lead_Signal_Orders::renewal_parent( $order );
-		if ( ! $parent ) {
-			return;
-		}
+		// A renewal joins its first order's GA4 user; a first purchase is its own first order.
+		$first  = $parent ? $parent : $order;
 		$s      = self::settings();
 		$paid   = $order->get_date_paid();
 		$value  = (float) $order->get_total() - (float) $order->get_total_refunded();
@@ -259,12 +328,15 @@ class AWD_Lead_Signal_GA4 {
 				'quantity' => $qty,
 			);
 		}
-		$subs = function_exists( 'wcs_get_subscriptions_for_renewal_order' ) ? array_keys( (array) wcs_get_subscriptions_for_renewal_order( $order ) ) : array();
+		$subs = $parent && function_exists( 'wcs_get_subscriptions_for_renewal_order' ) ? array_keys( (array) wcs_get_subscriptions_for_renewal_order( $order ) ) : array();
 		$body = self::payload(
 			array(
-				'client_id'    => self::pick_client_id( (string) $parent->get_meta( self::META_CID ), $parent->get_id(), $parent->get_date_created() ? $parent->get_date_created()->getTimestamp() : 0 ),
+				'event'        => 'purchases' === $s['mode'] ? self::PURCHASE : self::EVENT,
+				'client_id'    => self::pick_client_id( (string) $first->get_meta( self::META_CID ), $first->get_id(), $first->get_date_created() ? $first->get_date_created()->getTimestamp() : 0 ),
+				// The visit's session only for a first purchase; a renewal has no visit.
+				'session_id'   => $parent ? '' : (string) $order->get_meta( self::META_SID ),
 				'number'       => $order->get_order_number(),
-				'parent'       => $parent->get_order_number(),
+				'parent'       => $parent ? $parent->get_order_number() : '',
 				'subscription' => $subs ? (string) reset( $subs ) : '',
 				'value'        => $value,
 				'currency'     => $order->get_currency(),
@@ -321,6 +393,7 @@ class AWD_Lead_Signal_GA4 {
 		$id     = isset( $_POST['awd_ga4_id'] ) ? strtoupper( trim( sanitize_text_field( wp_unslash( $_POST['awd_ga4_id'] ) ) ) ) : '';
 		$secret = isset( $_POST['awd_ga4_secret'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['awd_ga4_secret'] ) ) ) : '';
 		$on     = ! empty( $_POST['awd_ga4_on'] );
+		$mode   = isset( $_POST['awd_ga4_mode'] ) && 'purchases' === $_POST['awd_ga4_mode'] ? 'purchases' : 'renewals';
 		$secret = '' !== $secret ? $secret : (string) ( $old['secret'] ?? '' );
 		$result = 'saved';
 		if ( '' !== $id && ! self::valid_id( $id ) ) {
@@ -335,8 +408,9 @@ class AWD_Lead_Signal_GA4 {
 					'id'     => $id,
 					'secret' => $secret,
 					'on'     => $on,
-					// Only renewals paid after this moment are sent, never older ones.
-					'since'  => $on ? ( $was_on && ! empty( $old['since'] ) ? (int) $old['since'] : time() ) : 0,
+					'mode'   => $mode,
+					// Only orders paid after this moment are sent, never older ones.
+					'since'  => $on ? ( $was_on && ! empty( $old['since'] ) && $mode === ( $old['mode'] ?? 'renewals' ) ? (int) $old['since'] : time() ) : 0,
 				),
 				false
 			);
@@ -345,16 +419,55 @@ class AWD_Lead_Signal_GA4 {
 		exit;
 	}
 
+	/** Active plugins that can send their own GA4 purchase, by folder name. */
+	public static function other_purchase_senders() {
+		$known  = array(
+			'woocommerce-google-analytics-integration' => 'Google Analytics for WooCommerce',
+			'woocommerce-google-adwords-conversion-tracking-tag' => 'Pixel Manager for WooCommerce',
+			'duracelltomi-google-tag-manager' => 'GTM4WP',
+			'google-listings-and-ads' => 'Google for WooCommerce',
+			'pixelyoursite' => 'PixelYourSite',
+			'google-analytics-for-wordpress' => 'MonsterInsights',
+			'google-site-kit' => 'Site Kit by Google',
+			'conversion-bridge' => 'Conversion Bridge',
+		);
+		$active = (array) get_option( 'active_plugins', array() );
+		if ( function_exists( 'is_multisite' ) && is_multisite() ) {
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		$found = array();
+		foreach ( $known as $needle => $name ) {
+			foreach ( $active as $plugin ) {
+				if ( 0 === stripos( (string) $plugin, $needle . '/' ) ) {
+					$found[] = $name;
+					break;
+				}
+			}
+		}
+		return $found;
+	}
+
 	public static function render() {
-		$s     = self::settings();
-		$state = isset( $_GET['awd_ga4'] ) ? sanitize_key( wp_unslash( $_GET['awd_ga4'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		$last  = (array) get_option( self::OPTION_LAST, array() );
-		$subs  = class_exists( 'WC_Subscriptions' ) || function_exists( 'wcs_order_contains_renewal' );
+		$s      = self::settings();
+		$state  = isset( $_GET['awd_ga4'] ) ? sanitize_key( wp_unslash( $_GET['awd_ga4'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$last   = (array) get_option( self::OPTION_LAST, array() );
+		$subs   = class_exists( 'WC_Subscriptions' ) || function_exists( 'wcs_order_contains_renewal' );
+		$others = self::other_purchase_senders();
+		$buying = 'purchases' === $s['mode'];
 		?>
-		<h2 id="awd-ga4">Subscription renewals in GA4</h2>
-		<p>GA4 only sees purchases made on the site, so automatic subscription renewals never reach it. When this is on, each paid renewal is sent to GA4 as a <code><?php echo esc_html( self::EVENT ); ?></code> event with its value, currency and order number, plus the Lead Signal medium and source of the first order. Only renewals paid after you turn it on are sent, each once.</p>
-		<p><strong>Do not import <code><?php echo esc_html( self::EVENT ); ?></code> into Google Ads.</strong> Renewals already reach Google Ads through AWD Ads, with their real value; importing this event too would count them twice. It is not a <code>purchase</code> event, so GA4's purchase revenue is unchanged.</p>
-		<?php if ( ! $subs ) : ?>
+		<h2 id="awd-ga4">Orders in GA4</h2>
+		<p>Sends paid orders to GA4 from the site itself, through the Measurement Protocol, so ad blockers and closed tabs don't lose them. Only orders paid after you turn it on are sent, each once. Choose what to send:</p>
+		<ul style="list-style:disc;margin-left:20px">
+			<li><strong>Every paid order as a GA4 purchase</strong>: first purchases and subscription renewals, with their real value, tied to the buyer's GA4 visit. Import the GA4 <code>purchase</code> into Google Ads as the purchase conversion. Use this on sites where AWD Ads does not upload orders and no other tag sends a GA4 purchase.</li>
+			<li><strong>Only subscription renewals</strong>, as a <code><?php echo esc_html( self::EVENT ); ?></code> event for GA4 reports. Renewals are charged automatically, so GA4 never sees them otherwise. Do not import this event into Google Ads when AWD Ads uploads the orders.</li>
+		</ul>
+		<?php if ( $buying && class_exists( 'AWD_Lead_Signal_Orders' ) && AWD_Lead_Signal_Orders::uploads_enabled() ) : ?>
+			<div class="notice notice-error inline"><p>AWD Ads also uploads this site's paid orders to Google Ads. If the GA4 purchase is imported too, each sale counts twice: turn off one of the two.</p></div>
+		<?php endif; ?>
+		<?php if ( $others ) : ?>
+			<div class="notice notice-warning inline"><p><?php echo esc_html( 'Also active here: ' . implode( ', ', $others ) . '. If it sends its own GA4 purchase, turn that off before sending every paid order from Lead Signal. GA4 drops a second purchase with the same order number, but not one with a different number.' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( ! $subs && ! $buying ) : ?>
 			<div class="notice notice-info inline"><p>WooCommerce Subscriptions is not active, so there are no renewals to send.</p></div>
 		<?php endif; ?>
 		<?php if ( 'saved' === $state ) : ?>
@@ -368,14 +481,14 @@ class AWD_Lead_Signal_GA4 {
 			<p>
 				<?php
 				echo esc_html(
-					( ! empty( $last['ok'] ) ? 'Last renewal sent: #' : 'Last renewal not sent: #' ) . $last['order'] . ', ' . wp_date( 'M j, Y g:i a', (int) $last['time'] )
+					( ! empty( $last['ok'] ) ? 'Last order sent: #' : 'Last order not sent: #' ) . $last['order'] . ', ' . wp_date( 'M j, Y g:i a', (int) $last['time'] )
 					. ( empty( $last['ok'] ) && ! empty( $last['error'] ) ? ' (' . $last['error'] . '; it is tried again up to 3 times)' : '' )
 				);
 				?>
 			</p>
 		<?php endif; ?>
 		<?php if ( ! empty( $s['fixed'] ) ) : ?>
-			<p><strong>On</strong>, with AWD_LEAD_SIGNAL_GA4_ID and AWD_LEAD_SIGNAL_GA4_SECRET from wp-config.php (<?php echo esc_html( $s['id'] ); ?>).</p>
+			<p><strong>On</strong>, with AWD_LEAD_SIGNAL_GA4_ID and AWD_LEAD_SIGNAL_GA4_SECRET from wp-config.php (<?php echo esc_html( $s['id'] ); ?>), sending <?php echo $buying ? 'every paid order as a purchase' : 'only renewals'; ?>. AWD_LEAD_SIGNAL_GA4_MODE set to purchases sends every paid order.</p>
 		<?php else : ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width:900px">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
@@ -393,8 +506,15 @@ class AWD_Lead_Signal_GA4 {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row">Send renewals</th>
-						<td><label><input type="checkbox" name="awd_ga4_on" value="1" <?php checked( ! empty( $s['on'] ) ); ?>> Send each paid renewal to GA4</label></td>
+						<th scope="row">What to send</th>
+						<td>
+							<label style="display:block;margin-bottom:6px"><input type="radio" name="awd_ga4_mode" value="purchases" <?php checked( $buying ); ?>> Every paid order as a GA4 purchase</label>
+							<label style="display:block"><input type="radio" name="awd_ga4_mode" value="renewals" <?php checked( ! $buying ); ?>> Only subscription renewals, as <?php echo esc_html( self::EVENT ); ?></label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">Send to GA4</th>
+						<td><label><input type="checkbox" name="awd_ga4_on" value="1" <?php checked( ! empty( $s['on'] ) ); ?>> On</label></td>
 					</tr>
 				</table>
 				<?php submit_button( 'Save GA4 settings', 'secondary' ); ?>
