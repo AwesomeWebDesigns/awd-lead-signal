@@ -4,7 +4,7 @@
  * Plugin URI:        https://awddigital.ca/
  * Update URI:        https://github.com/AwesomeWebDesigns/awd-lead-signal
  * Description:       Counts only real leads and shows where WooCommerce sales come from. For Gravity Forms, it sends a lead_valid event to Google Tag Manager only for entries that aren't spam, with hashed email and phone for Enhanced Conversions. It saves the Google click ID on each entry, flags common junk, and lets the client mark a lead as a closed sale for AWD Ads. For WooCommerce, it records each order's first and second attribution as Medium: Source (Google Ads, organic search, social, email, referral, direct), reads Google Ads clicks saved by Conversion Bridge, asks HubSpot about orders the store couldn't place, and shows the page Direct buyers landed on. It also adds a Sales by channel tab with date ranges and comparisons, saves Google Ads lead form leads as Gravity Forms entries so the usual emails and feeds run, and can send paid orders or subscription renewals to GA4.
- * Version:           1.8.0
+ * Version:           1.8.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            AWD Digital
@@ -39,7 +39,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AWD_LEAD_SIGNAL_VERSION', '1.8.0' );
+define( 'AWD_LEAD_SIGNAL_VERSION', '1.8.1' );
 define( 'AWD_LEAD_SIGNAL_FILE', __FILE__ );
 define( 'AWD_LEAD_SIGNAL_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -133,7 +133,8 @@ final class AWD_Lead_Signal {
 
 		// Redirect confirmation: hand the payload to the target page through a one-time token.
 		if ( is_array( $confirmation ) && ! empty( $confirmation['redirect'] ) ) {
-			$token = wp_generate_password( 20, false, false );
+			// Lowercase hex: claim_token() runs sanitize_key(), and object cache keys are case sensitive.
+			$token = bin2hex( random_bytes( 16 ) );
 			set_transient( 'awd_lead_' . $token, $payload, self::TOKEN_TTL );
 			$confirmation['redirect'] = add_query_arg( self::TOKEN_ARG, $token, $confirmation['redirect'] );
 			return $confirmation;

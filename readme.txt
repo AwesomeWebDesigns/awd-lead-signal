@@ -4,7 +4,7 @@ Tags: gravity forms, woocommerce, google tag manager, google ads, conversions
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -35,6 +35,9 @@ Looking to add more features? Contact AWD Digital at https://awddigital.ca/
 2. In Google Tag Manager, create a Custom Event trigger for lead_valid and use it for your conversion tags.
 
 == Changelog ==
+
+= 1.8.1 =
+* Fixed: on sites with a persistent object cache, lead_valid never fired after a redirect to a thank-you page. The one-time code now uses only lowercase characters.
 
 = 1.8.0 =
 * The Lead Signal page has a new Integrations tab: a list of every integration with its status, and one section each for Google Tag Manager, Google Analytics, Google Ads and AWD Ads, HubSpot and other tracking on the site. The Status tab keeps the settings summary and the forms. Nothing that Lead Signal does or has saved changes.
